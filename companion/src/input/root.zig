@@ -55,6 +55,7 @@ pub fn isLayoutDependent(code: u16) bool {
         0x1E...0x27 => true, // Digits 1-0
         0x2C...0x38 => true, // Punctuation including space
         0x54...0x63 => true, // Numpad digits and operators
+        0x64 => true, // ISO key next to left Shift (< > | on PC, § ± on Mac)
         else => false, // Fixed-label keys (F1-F24, ESC, arrows, etc.)
     };
 }
@@ -69,6 +70,7 @@ test "keyLabel: layout-dependent keys return true" {
     try testing.expect(isLayoutDependent(@backingInt(ScanCode.KC_SPACE)));
     try testing.expect(isLayoutDependent(@backingInt(ScanCode.KC_DOT)));
     try testing.expect(isLayoutDependent(@backingInt(ScanCode.KC_SLASH)));
+    try testing.expect(isLayoutDependent(@backingInt(ScanCode.KC_NONUS_BACKSLASH)));
 }
 
 test "keyLabel: function keys return false (fixed labels)" {

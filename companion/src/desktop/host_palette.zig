@@ -125,6 +125,27 @@ test "AltGr captions and chords on a German Windows layout" {
     try t.expectEqualStrings(cache.caption(58, false, false), cache.caption(58, false, true));
 }
 
+test "the OS keyboard has the ISO key and translates it" {
+    const t = std.testing;
+    var found = false;
+    for (rows) |row| for (row) |key| {
+        if (key.code == 100) found = true;
+    };
+    try t.expect(found);
+    // German Mac: the ISO key types § and Shift ±.
+    const Mac = struct {
+        pub fn keyToText(_: *@This(), input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+            if (input.tap_keycode != 100) return .{};
+            return if (input.tap_modifiers.left_shift) .{ .data = .{ 0xC2, 0xB1, 0, 0 }, .len = 2 } else .{ .data = .{ 0xC2, 0xA7, 0, 0 }, .len = 2 };
+        }
+    };
+    var translator: Mac = .{};
+    var cache = try Cache.init(t.allocator, .macos, "German", 1, &translator);
+    defer cache.deinit();
+    try t.expectEqualStrings("§", cache.caption(100, false, false));
+    try t.expectEqualStrings("±", cache.caption(100, true, false));
+}
+
 pub const HostKey = struct { code: u8, name: []const u8 = "", units: f32 = 1 };
 
 pub const rows = [_][]const HostKey{
@@ -192,7 +213,9 @@ pub const rows = [_][]const HostKey{
         .{ .code = 40, .units = 2.25 },
     },
     &.{
-        .{ .code = 225, .name = "Shift", .units = 2.25 },
+        .{ .code = 225, .name = "Shift", .units = 1.25 },
+        // The ISO key: < > | on PC layouts, § ± on Mac layouts.
+        .{ .code = 100 },
         .{ .code = 29 },
         .{ .code = 27 },
         .{ .code = 6 },
