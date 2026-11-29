@@ -989,6 +989,7 @@ fn autofireCard(self: *Context, action: ?p.Action, bounds: dvui.Rect) void {
             .rect = .{ .x = x, .y = bounds.y + 82, .w = column_w, .h = 34 },
             .value = values[index],
             .variables = self.session.variables,
+            .min = if (index == 0) 0 else 1,
             .enabled = on,
         });
         if (self.timingEdit(edit)) |binding| self.session.mutate(if (index == 0) .{ .initial_delay = binding } else .{ .repeat_interval = binding });

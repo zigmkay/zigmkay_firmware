@@ -189,7 +189,7 @@ fn number(t: ui.Theme, comptime T: type, value: *T, title: []const u8, unit: []c
 }
 
 /// A titled timing field in the flowing layout that takes a number or a variable.
-fn timing(t: ui.Theme, value: *u16, variable: *?p.VariableId, title: []const u8, tag: []const u8, options: Options) void {
+fn timing(t: ui.Theme, value: *u16, variable: *?p.VariableId, title: []const u8, tag: []const u8, min: u16, options: Options) void {
     const id = std.hash.Wyhash.hash(0, title);
     const field_w: f32 = 180;
     const line = dvui.box(@src(), .{ .dir = .horizontal }, .{ .id_extra = id, .margin = .{ .w = 18, .y = 2, .h = 2 } });
@@ -209,6 +209,7 @@ fn timing(t: ui.Theme, value: *u16, variable: *?p.VariableId, title: []const u8,
         .rect = .{ .x = 0, .y = 0, .w = field_w, .h = 34 },
         .value = .{ .ms = value.*, .variable = variable.* },
         .variables = options.variables,
+        .min = min,
         .size = 13,
     }) orelse return;
     switch (edit) {
@@ -517,11 +518,11 @@ pub fn draw(draft: *Draft, doc: p.Document, theme: ui.Theme, options: Options) !
         const line = row(6);
         defer line.deinit();
         if (draft.mode == 4) {
-            timing(theme, &draft.term, &draft.term_variable, "Tapping term", "action.tapping_term", options);
+            timing(theme, &draft.term, &draft.term_variable, "Tapping term", "action.tapping_term", 1, options);
             _ = dvui.checkbox(@src(), &draft.retro, "Retro tapping", .{ .gravity_y = 0.5 });
         } else {
-            timing(theme, &draft.initial, &draft.initial_variable, "Initial delay", "action.initial_delay", options);
-            timing(theme, &draft.repeat, &draft.repeat_variable, "Repeat every", "action.repeat_interval", options);
+            timing(theme, &draft.initial, &draft.initial_variable, "Initial delay", "action.initial_delay", 0, options);
+            timing(theme, &draft.repeat, &draft.repeat_variable, "Repeat every", "action.repeat_interval", 1, options);
         }
     }
 }

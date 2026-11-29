@@ -69,12 +69,12 @@ pub fn draw(
             .background = false,
         });
         defer body.deinit();
-        var list: [p.Limits.variables + 1]p.Variable = undefined;
+        var list: [p.Limits.variables + desktop.combo_editor.max_created]p.Variable = undefined;
         var created: ?timing_field.NewVariable = null;
         try forms.draw(&session.draft, doc, theme, .{
             .inherit = false,
             .variables = session.variables(doc, &list),
-            .next_variable = if (session.created.id == 0) p.variables.nextId(doc) else null,
+            .next_variable = session.nextVariable(doc),
             .created = &created,
         });
         if (created) |value| _ = try session.createVariable(doc, value.nameSlice(), value.ms);
@@ -491,7 +491,7 @@ fn drawLayerAndTimeout(session: *desktop.combo_editor.Session, doc: p.Document, 
 
     const timeout_x = right_x + 352 + 24;
     ui.label(muted, "Timeout", .{ .x = timeout_x, .y = 388, .w = 200, .h = 18 }, 12);
-    var list: [p.Limits.variables + 1]p.Variable = undefined;
+    var list: [p.Limits.variables + desktop.combo_editor.max_created]p.Variable = undefined;
     const edit = timing_field.draw(theme, .{
         .tag = "combo.timeout",
         .rect = .{ .x = timeout_x, .y = 410, .w = right_x + right_w - timeout_x, .h = 38 },

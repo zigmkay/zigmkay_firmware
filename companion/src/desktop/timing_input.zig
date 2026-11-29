@@ -8,7 +8,7 @@ pub const Parsed = union(enum) {
     empty,
     /// A plain number in milliseconds within the accepted range.
     number: u16,
-    /// Digits outside 1 to `max_ms`.
+    /// Digits outside `min` to `max_ms`.
     out_of_range,
     /// The index of the variable with exactly this name.
     variable: usize,
@@ -17,12 +17,14 @@ pub const Parsed = union(enum) {
     invalid,
 };
 
-pub fn parse(text: []const u8, variables: []const p.Variable) Parsed {
+/// `min` is the smallest number the field takes: 0 for an autofire start
+/// delay, which may fire at once, and 1 for every other timing.
+pub fn parse(text: []const u8, variables: []const p.Variable, min: u16) Parsed {
     const trimmed = std.mem.trim(u8, text, " \t");
     if (trimmed.len == 0) return .empty;
     if (allDigits(trimmed)) {
         const value = std.fmt.parseInt(u32, trimmed, 10) catch return .out_of_range;
-        if (value == 0 or value > p.variables.max_ms) return .out_of_range;
+        if (value < min or value > p.variables.max_ms) return .out_of_range;
         return .{ .number = @intCast(value) };
     }
     for (variables, 0..) |variable, index| if (std.mem.eql(u8, variable.name, trimmed)) return .{ .variable = index };
@@ -81,16 +83,17 @@ const fixture = [_]p.Variable{
 };
 
 test "digits are numbers, known names bind and other names offer a new variable" {
-    try testing.expectEqual(Parsed{ .number = 180 }, parse("180", &fixture));
-    try testing.expectEqual(Parsed{ .number = 180 }, parse(" 180 ", &fixture));
-    try testing.expectEqual(Parsed.out_of_range, parse("0", &fixture));
-    try testing.expectEqual(Parsed.out_of_range, parse("10001", &fixture));
-    try testing.expectEqual(Parsed.out_of_range, parse("99999999999", &fixture));
-    try testing.expectEqual(Parsed{ .variable = 1 }, parse("fast_hold", &fixture));
-    try testing.expectEqualStrings("gaming_term", parse("gaming_term", &fixture).new_name);
-    try testing.expectEqual(Parsed.invalid, parse("fast hold", &fixture));
-    try testing.expectEqual(Parsed.invalid, parse("12ms", &fixture));
-    try testing.expectEqual(Parsed.empty, parse("  ", &fixture));
+    try testing.expectEqual(Parsed{ .number = 180 }, parse("180", &fixture, 1));
+    try testing.expectEqual(Parsed{ .number = 180 }, parse(" 180 ", &fixture, 1));
+    try testing.expectEqual(Parsed.out_of_range, parse("0", &fixture, 1));
+    try testing.expectEqual(Parsed.out_of_range, parse("10001", &fixture, 1));
+    try testing.expectEqual(Parsed.out_of_range, parse("99999999999", &fixture, 1));
+    try testing.expectEqual(Parsed{ .variable = 1 }, parse("fast_hold", &fixture, 1));
+    try testing.expectEqualStrings("gaming_term", parse("gaming_term", &fixture, 1).new_name);
+    try testing.expectEqual(Parsed.invalid, parse("fast hold", &fixture, 1));
+    try testing.expectEqual(Parsed.invalid, parse("12ms", &fixture, 1));
+    try testing.expectEqual(Parsed.empty, parse("  ", &fixture, 1));
+    try testing.expectEqual(Parsed{ .number = 0 }, parse("0", &fixture, 0));
     try testing.expect(wantsSuggestions("fa"));
     try testing.expect(!wantsSuggestions("120"));
 }

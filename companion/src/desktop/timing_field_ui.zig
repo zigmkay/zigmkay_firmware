@@ -24,6 +24,8 @@ pub const Field = struct {
     rect: dvui.Rect,
     value: p.Timing,
     variables: []const p.Variable,
+    /// The smallest number the field takes; see `timing_input.parse`.
+    min: u16 = 1,
     id_extra: usize = 0,
     size: f32 = 14,
     /// Focuses the field once, with its text selected.
@@ -88,7 +90,7 @@ pub fn draw(theme: ui.Theme, field: Field) ?Edit {
     }
 
     const sug = dvui.suggestion(&te, .{ .open_on_text_change = false, .open_on_focus = false });
-    const parsed = input.parse(te.getText(), field.variables);
+    const parsed = input.parse(te.getText(), field.variables, field.min);
     if (state.creating) {
         sug.close();
     } else if (te.text_changed and !programmatic) {

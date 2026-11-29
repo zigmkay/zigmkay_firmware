@@ -11,7 +11,7 @@ test "generated Zig compiles and specializes the real firmware processor" {
     // Bound timing fields refer to the exported variables.
     try std.testing.expectEqual(@as(u16, 190), profile.vars.tapping_term.ms);
     try std.testing.expectEqual(profile.vars.tapping_term, profile.keymap[2][0].?.tap_hold.tapping_term);
-    try std.testing.expectEqual(profile.vars.autofire_repeat, profile.keymap[2][1].?.tap_with_autofire.repeat_interval);
+    try std.testing.expectEqual(profile.vars.keymap, profile.keymap[2][1].?.tap_with_autofire.repeat_interval);
     try std.testing.expectEqual(profile.vars.combo_timeout, profile.combos[0].timeout);
     const Processor = firmware.processing.CreateProcessorType(
         &profile.dimensions,

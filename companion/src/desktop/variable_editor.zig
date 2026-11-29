@@ -119,3 +119,28 @@ test "variable edits are single undoable commits that reach every use" {
     try t.expectEqualStrings("tapping_term_2", freshName(model.document(), "tapping_term", &buffer));
     try t.expectEqualStrings("gaming", freshName(model.document(), "gaming", &buffer));
 }
+
+test "a copied key pastes after its variable changes or goes" {
+    const t = std.testing;
+    var initial = try p.profiles.create(t.allocator, .eurkey);
+    defer initial.deinit();
+    var model = try Model.init(t.allocator, p.profiles.board, initial.snapshot);
+    defer model.deinit();
+    try dispatch(&model, try capture(&model, .add_base, 0, "", 0));
+    const term = variables.findName(model.document(), "tapping_term").?;
+    const source = for (model.document().layers[0].actions, 0..) |slot, index| {
+        if (slot) |action| if (action == .tap_hold and action.tap_hold.tapping_term_variable == term.id) break index;
+    } else return error.NoBoundKey;
+    model.select(source, false);
+    model.copy();
+    try dispatch(&model, try capture(&model, .set_value, term.id, "", term.ms + 40));
+    const target = (source + 1) % model.document().key_ids.len;
+    model.select(target, false);
+    try model.paste();
+    const pasted = model.document().layers[0].actions[target].?.tap_hold;
+    try t.expectEqual(term.ms + 40, pasted.tapping_term.ms);
+    try t.expectEqual(@as(?p.VariableId, term.id), pasted.tapping_term_variable);
+    try dispatch(&model, try capture(&model, .delete, term.id, "", 0));
+    try model.paste();
+    try t.expectEqual(@as(?p.VariableId, null), model.document().layers[0].actions[target].?.tap_hold.tapping_term_variable);
+}

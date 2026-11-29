@@ -31,10 +31,12 @@ pub fn isBaseName(name: []const u8) bool {
 }
 
 /// Variables become Zig declarations in the generated keymap, so a name is a
-/// plain Zig identifier that is neither a keyword nor a primitive type.
+/// plain Zig identifier that is neither a keyword nor a primitive type. The
+/// declarations are typed `core.TimeSpan`, so `core` would make that
+/// reference ambiguous and is taken.
 pub fn nameValid(name: []const u8) bool {
     if (name.len == 0 or name.len > p.Limits.variable_name_bytes) return false;
-    if (std.mem.eql(u8, name, "_")) return false;
+    if (std.mem.eql(u8, name, "_") or std.mem.eql(u8, name, "core")) return false;
     for (name, 0..) |byte, index| {
         const ok = std.ascii.isAlphabetic(byte) or byte == '_' or (index != 0 and std.ascii.isDigit(byte));
         if (!ok) return false;
@@ -210,6 +212,23 @@ const Editable = struct {
     }
 };
 
+/// `action` with every bound timing field brought up to date with `doc`: a
+/// field takes its variable's current number, or keeps its own number as a
+/// plain value once the variable is gone. For actions held outside the
+/// document, such as a copied key, while the variables change.
+pub fn rebind(doc: p.Document, action: p.Action) p.Action {
+    var result = action;
+    const Rebind = struct {
+        doc: p.Document,
+        fn visit(self: @This(), _: Kind, value: *u16, variable: *?p.VariableId) void {
+            const id = variable.* orelse return;
+            if (find(self.doc, id)) |found| value.* = found.ms else variable.* = null;
+        }
+    };
+    Editable.eachIn(&result, Rebind{ .doc = doc }, Rebind.visit);
+    return result;
+}
+
 /// Adds a variable. Returns the document and the new variable's id.
 pub fn add(a: std.mem.Allocator, doc: p.Document, name: []const u8, ms: u16) !struct { p.Document, p.VariableId } {
     if (!nameValid(name) or ms == 0) return error.InvalidVariable;
@@ -284,7 +303,7 @@ pub fn withBase(a: std.mem.Allocator, doc: p.Document) !p.Document {
     var editable: ?Editable = null;
     for (base) |entry| {
         if (findName(result, entry.name) != null) continue;
-        const ms = mostCommon(result, entry.kind) orelse entry.ms;
+        const ms = (try mostCommon(a, result, entry.kind)) orelse entry.ms;
         result, const id = try add(a, result, entry.name, ms);
         if (editable == null) editable = try Editable.init(a, result);
         editable.?.doc.variables = result.variables;
@@ -302,37 +321,44 @@ pub fn withBase(a: std.mem.Allocator, doc: p.Document) !p.Document {
     return result;
 }
 
-/// The most common plain value of `kind`; ties go to the smaller value.
-fn mostCommon(doc: p.Document, kind: Kind) ?u16 {
+/// The most common plain value of `kind` a variable can hold; ties go to the
+/// smaller value. A 0 ms autofire start or a timeout above `max_ms` stays a
+/// plain number.
+fn mostCommon(a: std.mem.Allocator, doc: p.Document, kind: Kind) !?u16 {
     const Tally = struct {
         kind: Kind,
-        values: [32]u16 = undefined,
-        counts: [32]usize = undefined,
-        len: usize = 0,
+        counts: std.AutoArrayHashMapUnmanaged(u16, usize) = .empty,
+        a: std.mem.Allocator,
+        failed: bool = false,
 
         fn visit(self: *@This(), field: Field) void {
             if (field.kind != self.kind or field.variable != null) return;
-            for (self.values[0..self.len], 0..) |value, index| if (value == field.ms) {
-                self.counts[index] += 1;
+            if (field.ms == 0 or field.ms > max_ms) return;
+            const entry = self.counts.getOrPut(self.a, field.ms) catch {
+                self.failed = true;
                 return;
             };
-            if (self.len == self.values.len) return;
-            self.values[self.len] = field.ms;
-            self.counts[self.len] = 1;
-            self.len += 1;
+            entry.value_ptr.* = if (entry.found_existing) entry.value_ptr.* + 1 else 1;
         }
     };
-    var tally: Tally = .{ .kind = kind };
+    var tally: Tally = .{ .kind = kind, .a = a };
+    defer tally.counts.deinit(a);
     eachField(doc, &tally, Tally.visit);
-    var best: ?usize = null;
-    for (0..tally.len) |index| {
+    if (tally.failed) return error.OutOfMemory;
+    var best: ?u16 = null;
+    var best_count: usize = 0;
+    var it = tally.counts.iterator();
+    while (it.next()) |entry| {
+        const value = entry.key_ptr.*;
+        const count = entry.value_ptr.*;
         if (best) |b| {
-            if (tally.counts[index] < tally.counts[b]) continue;
-            if (tally.counts[index] == tally.counts[b] and tally.values[index] > tally.values[b]) continue;
+            if (count < best_count) continue;
+            if (count == best_count and value > b) continue;
         }
-        best = index;
+        best = value;
+        best_count = count;
     }
-    return if (best) |index| tally.values[index] else null;
+    return best;
 }
 
 fn indexOf(list: []const p.Variable, id: p.VariableId) ?usize {
@@ -379,7 +405,7 @@ test "names are Zig identifiers that are neither keywords nor primitives" {
     try testing.expect(nameValid("tapping_term"));
     try testing.expect(nameValid("_fast2"));
     try testing.expect(nameValid("Gaming"));
-    for ([_][]const u8{ "", "_", "2fast", "fast-hold", "fast hold", "const", "u8", "i32", "bool", "type", "while", "abcdefghijklmnopqrstuvwxyz0123456" }) |bad|
+    for ([_][]const u8{ "", "_", "2fast", "fast-hold", "fast hold", "const", "u8", "i32", "bool", "type", "while", "core", "abcdefghijklmnopqrstuvwxyz0123456" }) |bad|
         try testing.expect(!nameValid(bad));
 }
 
@@ -449,4 +475,56 @@ test "bindings must name a variable and carry its number" {
     var duplicate = doc;
     duplicate.variables = &.{ .{ .id = 1, .name = "x", .ms = 1 }, .{ .id = 2, .name = "x", .ms = 2 } };
     try testing.expectError(error.InvalidVariable, validate(duplicate));
+}
+
+test "base variables skip values a variable cannot hold and count every value" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const immediate = p.Action{ .tap_with_autofire = .{ .tap = .{}, .initial_delay = .{ .ms = 0 }, .repeat_interval = .{ .ms = 40 } } };
+    var actions: [40]?p.Action = undefined;
+    // 34 distinct tapping terms, then 90 ms twice: 90 ms is the most common.
+    for (actions[0..34], 0..) |*slot, index| slot.* = .{ .tap_hold = .{ .tap = .{}, .hold = .{}, .tapping_term = .{ .ms = @intCast(100 + index) } } };
+    actions[34] = .{ .tap_hold = .{ .tap = .{}, .hold = .{}, .tapping_term = .{ .ms = 90 } } };
+    actions[35] = .{ .tap_hold = .{ .tap = .{}, .hold = .{}, .tapping_term = .{ .ms = 90 } } };
+    actions[36] = immediate;
+    actions[37] = immediate;
+    actions[38] = .{ .tap_with_autofire = .{ .tap = .{}, .initial_delay = .{ .ms = 250 }, .repeat_interval = .{ .ms = 40 } } };
+    actions[39] = null;
+    var keys: [40][]const u8 = undefined;
+    for (&keys, 0..) |*key, index| key.* = try std.fmt.allocPrint(a, "k{d}", .{index});
+    const layers = [_]p.Layer{.{ .id = 1, .name = "Base", .actions = &actions }};
+    const combos = [_]p.Combo{.{ .key_ids = .{ "k0", "k1" }, .layer_id = 1, .timeout = .{ .ms = 20000 }, .action = .none }};
+    var source = fixture();
+    source.key_ids = &keys;
+    source.layers = &layers;
+    source.combos = &combos;
+    const doc = try withBase(a, source);
+    try validate(doc);
+    try testing.expectEqual(@as(u16, 90), findName(doc, "tapping_term").?.ms);
+    // Immediate autofire keeps its 0 ms start as a plain number.
+    const delay = findName(doc, "autofire_delay").?;
+    try testing.expectEqual(@as(u16, 250), delay.ms);
+    try testing.expectEqual(@as(?p.VariableId, null), doc.layers[0].actions[36].?.tap_with_autofire.initial_delay_variable);
+    try testing.expectEqual(@as(?p.VariableId, delay.id), doc.layers[0].actions[38].?.tap_with_autofire.initial_delay_variable);
+    // A timeout above the editor's limit keeps its number and the default applies.
+    try testing.expectEqual(@as(u16, 30), findName(doc, "combo_timeout").?.ms);
+    try testing.expectEqual(@as(?p.VariableId, null), doc.combos[0].timeout_variable);
+}
+
+test "a copied action follows its variables" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var doc = try withBase(a, fixture());
+    const copied = doc.layers[0].actions[0].?;
+    const term = findName(doc, "tapping_term").?.id;
+    doc = try setValue(a, doc, term, 150);
+    const updated = rebind(doc, copied).tap_hold;
+    try testing.expectEqual(@as(u16, 150), updated.tapping_term.ms);
+    try testing.expectEqual(@as(?p.VariableId, term), updated.tapping_term_variable);
+    doc = try remove(a, doc, term);
+    const plain = rebind(doc, copied).tap_hold;
+    try testing.expectEqual(@as(u16, 180), plain.tapping_term.ms);
+    try testing.expectEqual(@as(?p.VariableId, null), plain.tapping_term_variable);
 }

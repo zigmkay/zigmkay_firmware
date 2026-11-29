@@ -52,7 +52,8 @@ pub const document = p.Document{
     .variables = &.{
         .{ .id = 1, .name = "tapping_term", .ms = 190 },
         .{ .id = 2, .name = "autofire_delay", .ms = 300 },
-        .{ .id = 3, .name = "autofire_repeat", .ms = 45 },
+        // A name the generated file also declares at the top still compiles.
+        .{ .id = 3, .name = "keymap", .ms = 45 },
         .{ .id = 4, .name = "combo_timeout", .ms = 35 },
     },
 };
