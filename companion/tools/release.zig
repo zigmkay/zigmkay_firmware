@@ -813,23 +813,20 @@ pub fn main(init: std.process.Init) !void {
         try sizes.check();
     } else if (args.len == 4 and std.mem.eql(u8, args[1], "finalize")) {
         try finalize(init.io, args[2], args[3]);
-    } else if (args.len >= 5 and args.len <= 6 and std.mem.eql(u8, args[1], "homebrew-cask")) {
-        const preview = args.len == 6;
-        if (preview and !std.mem.eql(u8, args[2], "--preview")) return error.InvalidReleaseArguments;
-        const rest = args[args.len - 3 ..];
-        const path = try homebrewCask(init.io, if (preview) .preview else .stable, rest[0], rest[1], rest[2]);
+    } else if (args.len == 5 and std.mem.eql(u8, args[1], "homebrew-cask")) {
+        const path = try homebrewCask(init.io, args[2], args[3], args[4]);
         var stdout = std.Io.File.stdout().writer(init.io, &.{});
         try stdout.interface.print("{s}\n", .{path});
     } else return error.InvalidReleaseArguments;
 }
 
-/// Write the `channel` cask for `release` into `tap/Casks` and return its
+/// Write the cask for the stable `release` into `tap/Casks` and return its
 /// path relative to `tap`. `sums` is the release's `SHA256SUMS` file.
-fn homebrewCask(io: std.Io, channel: homebrew.Channel, release: []const u8, sums: []const u8, tap: []const u8) ![]const u8 {
+fn homebrewCask(io: std.Io, release: []const u8, sums: []const u8, tap: []const u8) ![]const u8 {
     var cask: std.Io.Writer.Allocating = .init(a);
     defer cask.deinit();
-    try homebrew.render(&cask.writer, channel, release, try read(io, sums));
-    const relative = try std.fmt.allocPrint(a, "Casks/{s}.rb", .{homebrew.token(channel)});
+    try homebrew.render(&cask.writer, release, try read(io, sums));
+    const relative = "Casks/" ++ homebrew.token ++ ".rb";
     try std.Io.Dir.cwd().createDirPath(io, try join(&.{ tap, "Casks" }));
     try write(io, try join(&.{ tap, relative }), cask.written());
     return relative;
@@ -849,12 +846,12 @@ test "the homebrew-cask command writes the cask into the tap's Casks directory" 
     try temp.dir.writeFile(t.io, .{ .sub_path = "SHA256SUMS", .data = @embedFile("homebrew/SHA256SUMS-0.3.1") });
     const sums = try join(&.{ root, "SHA256SUMS" });
     const tap = try join(&.{ root, "tap" });
-    try t.expectEqualStrings("Casks/zigmkay.rb", try homebrewCask(t.io, .stable, "0.3.1", sums, tap));
+    try t.expectEqualStrings("Casks/zigmkay.rb", try homebrewCask(t.io, "0.3.1", sums, tap));
     const written = try temp.dir.readFileAlloc(t.io, "tap/Casks/zigmkay.rb", t.allocator, .limited(64 * 1024));
     defer t.allocator.free(written);
     try t.expectEqualStrings(@embedFile("homebrew/Casks/zigmkay.rb"), written);
-    try t.expectError(error.PreviewVersionNeedsPreviewCask, homebrewCask(t.io, .stable, "0.4.0-preview.1", sums, tap));
-    try t.expectError(error.FileNotFound, homebrewCask(t.io, .stable, "0.3.1", try join(&.{ root, "missing" }), tap));
+    try t.expectError(error.PreviewVersionNotInTap, homebrewCask(t.io, "0.4.0-preview.1", sums, tap));
+    try t.expectError(error.FileNotFound, homebrewCask(t.io, "0.3.1", try join(&.{ root, "missing" }), tap));
 }
 
 test "preview tags are canonical and must match the package version" {
