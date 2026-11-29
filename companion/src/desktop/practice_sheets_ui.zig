@@ -190,7 +190,24 @@ pub fn drawSettingsPopover(
     }
     cy += settings_row_gap;
 
-    // 5. Slipped green letters come back now and then
+    // 5. Inline wrong-key display (left of cursor)
+    presentation.label("Show wrong key", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 13, theme.muted, null);
+    cy += 23;
+    const wrong_key_modes = [_]struct { on: bool, lbl: []const u8 }{
+        .{ .on = true, .lbl = "On" },
+        .{ .on = false, .lbl = "Off" },
+    };
+    for (wrong_key_modes, 0..) |mode, i| {
+        const active = owner.config.show_wrong_key == mode.on;
+        if (pillButton(theme, mode.lbl, .{ .x = pad + @as(f32, @floatFromInt(i)) * (emw + 4), .y = cy, .w = emw, .h = 28 }, active, 0xa480 + i) and pending.* == null) {
+            pending.* = .{ .set_show_wrong_key = mode.on };
+        }
+    }
+    cy += 32;
+    presentation.label("Shows the mistyped key left of the cursor.", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 12, theme.muted, "practice.settings.wrong_key.hint");
+    cy += settings_hint_gap;
+
+    // 6. Slipped green letters come back now and then
     presentation.label("Refresh slipped letters", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 13, theme.muted, null);
     cy += 23;
     const refresh_modes = [_]struct { on: bool, lbl: []const u8, tag: []const u8 }{
@@ -207,7 +224,7 @@ pub fn drawSettingsPopover(
     presentation.label("Slipped green letters get refresh lessons.", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 12, theme.muted, "practice.settings.refresh.hint");
     cy += settings_hint_gap;
 
-    // 6. Reset single characters, then the whole profile (two-step confirmation)
+    // 7. Reset single characters, then the whole profile (two-step confirmation)
     ui.divider(theme, .{ .x = pad, .y = cy - 6, .w = inner_w, .h = 1 }, 0xa002);
     var reset_keys = false;
     if (ui.button(theme, "Reset characters…", "practice.settings.reset_keys", .{ .x = pad, .y = cy + 4, .w = inner_w, .h = 30 })) {
@@ -242,11 +259,11 @@ const settings_row_gap: f32 = 38;
 const settings_hint_gap: f32 = 30;
 const settings_bottom_pad: f32 = 16;
 
-/// The settings popover's height for its content: five settings of a title
-/// and a row of choices, the refresh hint, Reset characters, and the reset
-/// button or its confirmation.
+/// The settings popover's height for its content: four plain settings, two
+/// settings with a one-line hint, Reset characters, and the reset button or
+/// its confirmation.
 pub fn settingsHeight(confirming: bool) f32 {
-    const rows = 5 * (23 + settings_row_gap) - settings_row_gap + 32 + settings_hint_gap;
+    const rows = 4 * (23 + settings_row_gap) + 2 * (23 + 32 + settings_hint_gap);
     const reset: f32 = if (confirming) 54 else 34;
     return settings_head_h + settings_top + rows + 40 + reset + settings_bottom_pad;
 }

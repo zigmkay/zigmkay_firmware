@@ -50,14 +50,14 @@ speed toward the target on the left, first-try hits toward the 28 of its last
 a key turns green when both are full. Hover a chip for the numbers; the
 header names them for the focus key.
 
-When a letter has gone **four lessons without progress**, a calm note appears
-under the strip and stays while you type. If misses hold it back, it suggests
-slowing down and offers a **slow lesson** around that letter whose speed does
-not count. If only speed holds it back, it offers to lower the target by one
-preset step. Each button has a shortcut so your hands stay on the keyboard:
-**Ctrl+Down** lowers the target, **Ctrl+P** practises the letter and
-**Ctrl+Backspace** dismisses the note until the letter moves again (Cmd works
-as well on macOS).
+Outside the letter-unlock stages (Stages 3–6), when a letter has gone **four
+lessons without progress**, a calm note appears under the strip and stays while
+you type. If misses hold it back, it suggests slowing down and offers a **slow
+lesson** around that letter whose speed does not count. If only speed holds it
+back, it offers to lower the target by one preset step. Each button has a
+shortcut so your hands stay on the keyboard: **Ctrl+Down** lowers the target,
+**Ctrl+P** practises the letter and **Ctrl+Backspace** dismisses the note until
+the letter moves again (Cmd works as well on macOS).
 
 ### Calm typing stage & forgiving input
 
@@ -73,6 +73,10 @@ The text card shows a clean three-line monospace window with live **WPM**,
   text, and an extra Space at the start or between words is ignored.
 - **Stop on error** (Settings → Typos) waits for the right key and counts
   every wrong key.
+- **Show wrong key** (Settings → Show wrong key) optionally displays the
+  mistyped character in red directly to the left of the cursor, shifting only
+  the already-typed part of the active line left by one character while the
+  cursor, remaining text, font size and formatting stay completely rigid.
 - **Keyboard-only loop:** Press **Esc** to pause/resume and **Tab** for fresh
   text (in Zig code drills, Tab inserts four spaces). There is nothing to
   confirm between lessons.
@@ -84,8 +88,10 @@ with its change, accuracy, time) and the keyboard shows how each key went in
 it: green clean, amber slower than the target, red missed. New letters, keys
 that turned green, the daily goal and the move from Stage 1 to Stage 2 appear
 as short notices that fade after three seconds. Every fifth lesson of Stages 1
-and 2 is built around your slowest letter pair, marked **Weak spot** in the
-metrics row.
+and 2 is built around your slowest letter pair: the confidence strip names it
+as **Weak spot** (for example **Weak spot: EK · slowest pair: 16 WPM · then
+back to J**), rings both letters in amber, and marks the lesson in the metrics
+row.
 
 ![The next lesson right after a finished one: last lesson in the metrics row, keys coloured by how they went, and the New letter and green-key notices](screenshots/typing-practice/next-lesson.png)
 

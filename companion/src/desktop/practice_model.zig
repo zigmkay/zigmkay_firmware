@@ -972,6 +972,13 @@ pub const LearningModel = struct {
         };
     }
 
+    pub fn getBigram(self: *const LearningModel, prev: u21, cur: u21) ?BigramStat {
+        for (self.bigrams[0..self.bigram_len]) |entry| {
+            if (entry.prev == prev and entry.cur == cur) return entry;
+        }
+        return null;
+    }
+
     /// Returns up to `out.len` slowest bigrams with at least `min_samples` clean transitions.
     pub fn slowestBigrams(self: *const LearningModel, min_samples: u32, out: []BigramStat) []BigramStat {
         var count: usize = 0;

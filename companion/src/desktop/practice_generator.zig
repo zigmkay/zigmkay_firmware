@@ -319,10 +319,11 @@ fn generateWordRound(buffer: []u8, req: DrillRequest) ![]const u8 {
 
     var pool: [max_word_pool]u16 = undefined;
     var pool_len: usize = 0;
+    var used_bigram = false;
     if (req.bigram) |pair| if (fitsMask(pair[0], mask) and fitsMask(pair[1], mask)) {
         pool_len = collectWords(list, mask, null, &pair, &pool);
         // Too few words with the pair: an ordinary focus lesson instead.
-        if (pool_len < min_word_pool) pool_len = 0;
+        if (pool_len < min_word_pool) pool_len = 0 else used_bigram = true;
     };
     if (pool_len == 0) pool_len = collectWords(list, mask, focus, null, &pool);
 
@@ -330,9 +331,10 @@ fn generateWordRound(buffer: []u8, req: DrillRequest) ![]const u8 {
     // Words that also practise weak letters weigh more.
     var cumulative: [max_word_pool]f32 = undefined;
     var total: f32 = 0;
+    const boost_focus: ?u8 = if (used_bigram) null else focus;
     for (cumulative[0..pool_len], 0..) |*c, i| {
         var weight = 1.0 / @sqrt(@as(f32, @floatFromInt(i + 3)));
-        if (req.letter_weakness) |weakness| weight *= weaknessBoost(list.items[pool[i]].mask, focus, weakness);
+        if (req.letter_weakness) |weakness| weight *= weaknessBoost(list.items[pool[i]].mask, boost_focus, weakness);
         total += weight;
         c.* = total;
     }
@@ -428,6 +430,22 @@ fn handLetters(word: []const u8, hand_mask: u32) i32 {
 
 fn fitsMask(ch: u8, mask: u32) bool {
     return ch >= 'a' and ch <= 'z' and mask & (@as(u32, 1) << @intCast(ch - 'a')) != 0;
+}
+
+/// Whether at least `min_word_pool` words of the list use only `mask` letters
+/// and contain `pair`, so a weak-spot lesson can be built around it.
+pub fn hasBigramWordPool(mask: u32, pair: [2]u8) bool {
+    if (vowelCountInMask(mask) < 2) return false;
+    if (!fitsMask(pair[0], mask) or !fitsMask(pair[1], mask)) return false;
+    const list = word_list.english();
+    var count: usize = 0;
+    for (list.items[0..list.len], 0..) |w, i| {
+        if (w.mask & ~mask != 0) continue;
+        if (std.mem.indexOf(u8, list.word(i), &pair) == null) continue;
+        count += 1;
+        if (count >= min_word_pool) return true;
+    }
+    return false;
 }
 
 /// The most frequent words of `list` that use only `mask` letters and

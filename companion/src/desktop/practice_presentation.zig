@@ -79,7 +79,64 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
     const head_y: f32 = 8;
     const head_h: f32 = 24;
 
-    if (focus_cp) |fcp| {
+    const Segment = struct { text: []const u8, color: dvui.Color };
+    const right_edge = bounds.w - 200;
+
+    if (owner.lesson_bigram) |pair| {
+        const head_w: f32 = 78;
+        label("Weak spot:", .{ .x = pad_x, .y = head_y, .w = head_w, .h = head_h }, 14, refreshTint(theme), "practice.weak_spot.header");
+        const badge_w: f32 = 36;
+        const badge_rect: dvui.Rect = .{ .x = pad_x + head_w, .y = head_y + 1, .w = badge_w, .h = 22 };
+        const fbadge = dvui.box(@src(), .{}, .{
+            .rect = badge_rect,
+            .background = true,
+            .color_fill = .{ .color = ui.mix(theme.panel, theme.warning, 0.22) },
+            .color_border = .{ .color = ui.mix(theme.panel, theme.warning, 0.65) },
+            .border = .all(1),
+            .corners = .all(6),
+            .padding = .{},
+            .margin = .{},
+        });
+        fbadge.deinit();
+        const pair_upper = [_]u8{ std.ascii.toUpper(pair[0]), std.ascii.toUpper(pair[1]) };
+        dvui.labelNoFmt(@src(), &pair_upper, .{ .align_x = 0.5, .align_y = 0.5 }, .{
+            .rect = badge_rect,
+            .font = dvui.Font.theme(.mono).withSize(14).withWeight(.bold),
+            .color_text = .{ .color = theme.warning },
+            .padding = .{},
+            .margin = .{},
+        });
+
+        const speed_note = if (lm.getBigram(pair[0], pair[1])) |bg| blk: {
+            if (bg.ema_ms > 0) break :blk try std.fmt.allocPrint(arena, "slowest pair: {d:.0} WPM", .{12_000.0 / bg.ema_ms});
+            break :blk "slowest letter pair";
+        } else "slowest letter pair";
+        const back = if (owner.newLetterFocus()) |usual|
+            try std.fmt.allocPrint(arena, "then back to {c}", .{if (usual < 128) std.ascii.toUpper(@intCast(usual)) else '?'})
+        else
+            "then back to new letters";
+        const ws_segments = [_]Segment{
+            .{ .text = "· ", .color = theme.muted },
+            .{ .text = speed_note, .color = theme.muted },
+            .{ .text = " · ", .color = theme.muted },
+            .{ .text = back, .color = theme.muted },
+        };
+        var sx: f32 = pad_x + head_w + badge_w + 8;
+        for (ws_segments, 0..) |seg, si| {
+            if (sx >= right_edge) break;
+            const seg_w = ui.editorFont(seg.text, 14).textSize(seg.text).w + 1;
+            dvui.labelNoFmt(@src(), seg.text, .{ .align_x = 0, .align_y = 0.5, .ellipsize = true }, .{
+                .id_extra = 0x5640 + si,
+                .rect = .{ .x = sx, .y = head_y, .w = @min(seg_w, right_edge - sx), .h = head_h },
+                .font = ui.editorFont(seg.text, 14),
+                .color_text = .{ .color = seg.color },
+                .padding = .{},
+                .margin = .{},
+                .tag = if (si == 1) "practice.focus.summary" else null,
+            });
+            sx += seg_w;
+        }
+    } else if (focus_cp) |fcp| {
         const st = lm.getStat(fcp) orelse desktop.practice_model.KeyStat{ .cp = fcp };
         var fbuf: [4]u8 = undefined;
         const flen = std.unicode.utf8Encode(fcp, &fbuf) catch 0;
@@ -136,7 +193,6 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
             "All letters unlocked";
         const ok_col = theme.success;
         const miss_col = theme.warning;
-        const Segment = struct { text: []const u8, color: dvui.Color };
         const focus_segments = [_]Segment{
             .{ .text = "· ", .color = theme.muted },
             .{ .text = speed_txt, .color = if (kp.speedOk()) ok_col else miss_col },
@@ -162,7 +218,6 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
         }
         const segments: []const Segment = if (refreshing) &refresh_segments else &focus_segments;
         var sx: f32 = pad_x + head_w + 36;
-        const right_edge = bounds.w - 200;
         for (segments, 0..) |seg, si| {
             if (sx >= right_edge) break;
             const seg_w = ui.editorFont(seg.text, 14).textSize(seg.text).w + 1;
@@ -226,9 +281,11 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
 
         const is_unlocked = i < unlocked_len;
         const is_mastered = is_unlocked and lm.isGreen(ch);
-        // The letter a refresh lesson brings back stays green, ringed in amber.
+        // The letters a weak-spot or refresh lesson trains keep their fill,
+        // ringed in amber.
+        const is_weak_spot = if (owner.lesson_bigram) |pair| (ch == pair[0] or ch == pair[1]) else false;
         const is_refresh = owner.lesson_refresh != null and owner.lesson_refresh.? == ch;
-        const is_focus = focus_cp != null and focus_cp.? == ch and !is_refresh;
+        const is_focus = focus_cp != null and focus_cp.? == ch and !is_refresh and !is_weak_spot;
         const slip: ?key_progress.Slip = if (is_mastered) owner.slipOf(ch) else null;
 
         const fill: dvui.Color = if (is_focus)
@@ -240,7 +297,7 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
         else
             ui.mix(theme.panel, theme.bg, 0.45);
 
-        const border: dvui.Color = if (is_focus or is_refresh)
+        const border: dvui.Color = if (is_focus or is_refresh or is_weak_spot)
             theme.warning
         else if (is_mastered)
             ui.mix(theme.panel, theme.success, 0.55)
@@ -265,11 +322,11 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
             .background = true,
             .color_fill = .{ .color = fill },
             .color_border = .{ .color = border },
-            .border = .all(if (is_refresh) 2 else if (is_focus) 1.5 else 1),
+            .border = .all(if (is_refresh or is_weak_spot) 2 else if (is_focus) 1.5 else 1),
             .corners = .all(5),
             .padding = .{},
             .margin = .{},
-            .tag = if (is_refresh) "practice.refresh.chip" else null,
+            .tag = if (is_refresh) "practice.refresh.chip" else if (is_weak_spot) "practice.weak_spot.chip" else null,
         });
         const chip_phys = chip.data().borderRectScale().r;
         chip.deinit();
@@ -284,7 +341,7 @@ pub fn confidenceStrip(owner: *const control.Controller, theme: ui.Theme, bounds
         dvui.labelNoFmt(@src(), &upper, .{ .align_x = 0.5, .align_y = 0.5 }, .{
             .id_extra = 0x5200 + i,
             .rect = label_rect,
-            .font = dvui.Font.theme(.mono).withSize(@min(16.0, chip_w * 0.56)).withWeight(if (is_focus or is_refresh) .bold else .normal),
+            .font = dvui.Font.theme(.mono).withSize(@min(16.0, chip_w * 0.56)).withWeight(if (is_focus or is_refresh or is_weak_spot) .bold else .normal),
             .color_text = .{ .color = txt_col },
             .padding = .{},
             .margin = .{},
@@ -747,7 +804,7 @@ pub fn typingCard(
     else if (owner.slow_round)
         " · Slow round: only clean presses count"
     else if (owner.lesson_bigram) |pair|
-        try std.fmt.allocPrint(arena, " · Weak spot: {s}", .{&pair})
+        try std.fmt.allocPrint(arena, " · Weak-spot lesson · every word has {c}{c}", .{ std.ascii.toUpper(pair[0]), std.ascii.toUpper(pair[1]) })
     else if (owner.lesson_refresh) |ch|
         try std.fmt.allocPrint(arena, " · Refresh lesson · every word has {c}", .{std.ascii.toUpper(ch)})
     else
@@ -936,6 +993,10 @@ fn drawThreeLineTextStage(
     const s = &owner.session;
     const zig_code = owner.config.stage == .free_text and owner.config.stage6_source == .zig_code;
     const forgiving = s.error_mode == .forgive;
+    const show_wrong_key = owner.config.show_wrong_key and
+        s.error_mode != .flow_backspace and
+        s.current_error and
+        s.last_wrong_cp != null;
 
     if (!owner.active or s.reference_len == 0) {
         caption("Press any key or click Start to begin typing", .{ .x = 12, .y = 0, .w = bounds.w - 24, .h = bounds.h }, 16, theme.muted, null);
@@ -987,19 +1048,24 @@ fn drawThreeLineTextStage(
             gutter_x
         else
             @max(18.0, (bounds.w - @as(f32, @floatFromInt(char_count)) * cell_w) * 0.5);
+        const shift_left = is_active and show_wrong_key;
+        const min_x: f32 = if (zig_code) gutter_x - cell_w - 0.5 else 1.0;
 
         for (range.start..range.end, 0..) |idx, col| {
-            const cx = start_x + @as(f32, @floatFromInt(col)) * cell_w;
+            const cx = view.cellX(start_x, col, cell_w, shift_left, idx, focus);
+            if (cx < min_x) continue;
             const char_rect: dvui.Rect = .{ .x = cx, .y = y + 1, .w = cell_w, .h = @max(14.0, line_h - 3) };
             const is_cur = (idx == focus);
             // Forgiving input marks a typo quietly: a dimmer cursor with a thin
-            // red line and the wrong key beside it; a character passed with a
-            // mistake turns red only once it is behind the cursor.
-            const quiet_typo = forgiving and is_cur and s.current_error;
+            // red line; a character passed with a mistake turns red only once it
+            // is behind the cursor. When `show_wrong_key` is on, the mistyped
+            // character itself sits left of the cursor while the cursor stays
+            // normal and rigid.
+            const quiet_typo = !show_wrong_key and forgiving and is_cur and s.current_error;
             const is_wrong = if (forgiving)
                 s.wasMissed(idx)
             else
-                (idx < s.len and s.typed[idx] != s.reference[idx]) or (is_cur and s.current_error);
+                (idx < s.len and s.typed[idx] != s.reference[idx]) or (!show_wrong_key and is_cur and s.current_error);
             const is_typed_ok = idx < s.len and !is_wrong;
 
             const fg: dvui.Color = if (quiet_typo)
@@ -1048,6 +1114,34 @@ fn drawThreeLineTextStage(
                     .withSize(font_size)
                     .withWeight(if (is_cur) .bold else .normal);
                 renderUncroppedGlyph(parent, char_rect, char_font, text, fg);
+            }
+        }
+
+        if (shift_left and focus >= range.start and focus < range.end) {
+            const wrong_x = view.wrongCharX(start_x, focus, range.start, cell_w);
+            if (wrong_x >= min_x) {
+                const wrong_rect: dvui.Rect = .{ .x = wrong_x, .y = y + 1, .w = cell_w, .h = @max(14.0, line_h - 3) };
+                const wrong_box = dvui.box(@src(), .{}, .{
+                    .id_extra = 0x7900 + row_idx,
+                    .rect = wrong_rect,
+                    .background = true,
+                    .color_fill = .{ .color = ui.mix(theme.bg, theme.danger, 0.22) },
+                    .corners = .all(4),
+                    .padding = .{},
+                    .margin = .{},
+                    .tag = "practice.typo",
+                });
+                wrong_box.deinit();
+
+                const wrong_cp = s.last_wrong_cp.?;
+                var wbuf: [4]u8 = undefined;
+                const wtext = view.glyph(wrong_cp, true, &wbuf);
+                if (wtext.len > 0) {
+                    const wrong_font = dvui.Font.theme(if (view.whitespace(wrong_cp)) .body else .mono)
+                        .withSize(font_size)
+                        .withWeight(.normal);
+                    renderUncroppedGlyph(parent, wrong_rect, wrong_font, wtext, theme.danger);
+                }
             }
         }
     }

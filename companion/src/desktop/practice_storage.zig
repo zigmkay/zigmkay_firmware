@@ -153,6 +153,9 @@ pub const ProfileState = struct {
     /// Whether green letters that slipped come back as refresh lessons and
     /// weak letters turn up more often in words. Saves without it have it on.
     refresh_slipped: bool = true,
+    /// Whether a mistyped key is shown directly left of the cursor while
+    /// shifting only the typed prefix of the active line left by one cell.
+    show_wrong_key: bool = false,
 };
 
 pub const LoadedState = struct {

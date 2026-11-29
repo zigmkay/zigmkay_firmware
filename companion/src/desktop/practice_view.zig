@@ -70,6 +70,21 @@ pub fn glyph(cp: u21, explicit_space: bool, buffer: *[4]u8) []const u8 {
     };
 }
 
+/// Horizontal position of cell `idx` on a line starting at `start_x`.
+/// When `shift_before_cursor` is true (inline wrong-key display on the active
+/// line), only characters left of `focus` shift left by one `cell_w` to make
+/// room for the mistyped key; the cursor and everything after it stay rigid.
+pub fn cellX(start_x: f32, col: usize, cell_w: f32, shift_before_cursor: bool, idx: usize, focus_idx: usize) f32 {
+    const base = start_x + @as(f32, @floatFromInt(col)) * cell_w;
+    return if (shift_before_cursor and idx < focus_idx) base - cell_w else base;
+}
+
+/// Horizontal position of the inline mistyped character directly left of the
+/// cursor at `focus_idx` on a line starting at `line_start`.
+pub fn wrongCharX(start_x: f32, focus_idx: usize, line_start: usize, cell_w: f32) f32 {
+    return start_x + @as(f32, @floatFromInt(focus_idx - line_start)) * cell_w - cell_w;
+}
+
 test "word focus follows Unicode, whitespace, mistakes and correction" {
     var s: Session = .{ .error_mode = .flow_backspace };
     try s.load("The café.\n");
@@ -108,4 +123,43 @@ test "wrapped context covers every character including indentation and newline" 
     try std.testing.expectEqualDeep(Range{ .start = 0, .end = 3 }, visibleThreeLines(6, 0));
     try std.testing.expectEqualDeep(Range{ .start = 1, .end = 4 }, visibleThreeLines(6, 2));
     try std.testing.expectEqualDeep(Range{ .start = 3, .end = 6 }, visibleThreeLines(6, 5));
+}
+
+test "inline wrong-key shift moves only the typed prefix left while keeping the cursor and rest rigid" {
+    const start_x: f32 = 100.0;
+    const cell_w: f32 = 18.0;
+    const line_start: usize = 10;
+    const focus_idx: usize = 14; // col 4 on this line
+
+    // Typed prefix (cols 0..3) shifts left by exactly one cell.
+    for (0..4) |col| {
+        const idx = line_start + col;
+        const normal = cellX(start_x, col, cell_w, false, idx, focus_idx);
+        const shifted = cellX(start_x, col, cell_w, true, idx, focus_idx);
+        try std.testing.expectEqual(normal - cell_w, shifted);
+    }
+
+    // Wrong key sits immediately left of the cursor without overlapping col 3.
+    const cursor_x = cellX(start_x, 4, cell_w, true, focus_idx, focus_idx);
+    const wrong_x = wrongCharX(start_x, focus_idx, line_start, cell_w);
+    const prev_x = cellX(start_x, 3, cell_w, true, focus_idx - 1, focus_idx);
+    try std.testing.expectEqual(cursor_x - cell_w, wrong_x);
+    try std.testing.expectEqual(wrong_x - cell_w, prev_x);
+
+    // Cursor (col 4) and everything after it (cols 5..9) stay at their exact x.
+    for (4..10) |col| {
+        const idx = line_start + col;
+        try std.testing.expectEqual(
+            cellX(start_x, col, cell_w, false, idx, focus_idx),
+            cellX(start_x, col, cell_w, true, idx, focus_idx),
+        );
+    }
+
+    // Other lines (shift_before_cursor == false) never move.
+    for (0..10) |col| {
+        try std.testing.expectEqual(
+            start_x + @as(f32, @floatFromInt(col)) * cell_w,
+            cellX(start_x, col, cell_w, false, col, focus_idx),
+        );
+    }
 }

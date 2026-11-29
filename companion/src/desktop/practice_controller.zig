@@ -40,6 +40,9 @@ pub const Config = struct {
     /// Slipped green letters come back as refresh lessons, and words with
     /// weak letters come more often. Off draws words by frequency alone.
     refresh_slipped: bool = true,
+    /// Show the mistyped character directly left of the cursor, shifting only
+    /// the typed prefix of the active line left by one cell.
+    show_wrong_key: bool = false,
 
     pub fn validate(self: Config) !void {
         if (self.target_wpm < 10.0 or self.target_wpm > 200.0) return error.InvalidTargetWpm;
@@ -432,6 +435,8 @@ pub const Intent = union(enum) {
     set_daily_goal: u16,
     /// Turns refresh lessons and the weighting of weak letters on or off.
     set_refresh_slipped: bool,
+    /// Toggles showing the mistyped key left of the cursor.
+    set_show_wrong_key: bool,
     set_stage5_filter: struct { filter: generator.Stage5Filter, layer: ?usize = null },
     set_stage6_source: struct { source: generator.Stage6Source, zig_lesson: usize = 0 },
     reset_progress,
@@ -594,8 +599,10 @@ pub const Controller = struct {
                 .rounds_since_unlock = st.rounds_since_unlock,
                 .total_rounds = st.total_rounds,
                 .refresh_slipped = st.refresh_slipped,
+                .show_wrong_key = st.show_wrong_key,
             };
             self.config.refresh_slipped = st.refresh_slipped;
+            self.config.show_wrong_key = st.show_wrong_key;
             self.config.stage = Stage.fromNumber(st.active_stage);
             self.config.target_wpm = target_wpm;
             self.config.guidance = st.guidance_mode;
@@ -615,7 +622,7 @@ pub const Controller = struct {
             storage.hydrateBoards(st, &self.boards);
             self.learning.config.target_wpm = target_wpm;
         } else {
-            self.persisted = .{ .letter_order = self.config.letter_order, .refresh_slipped = self.config.refresh_slipped };
+            self.persisted = .{ .letter_order = self.config.letter_order, .refresh_slipped = self.config.refresh_slipped, .show_wrong_key = self.config.show_wrong_key };
             var order_buf: [26]u8 = undefined;
             const order = self.letterOrder(&order_buf);
             self.learning = model.LearningModel.init(order, self.firstCount(order.len), .{
@@ -626,6 +633,8 @@ pub const Controller = struct {
         }
         // The keyboard is named by `adoptBoard`.
         self.board_hash = null;
+        self.lessons_since_weak_spot = 0;
+        self.lesson_bigram = null;
         self.lessons_since_refresh = 0;
         self.lesson_refresh = null;
         self.adoptCurrent();
@@ -819,6 +828,13 @@ pub const Controller = struct {
                 }
                 break :blk;
             },
+            .set_show_wrong_key => |on| blk: {
+                if (self.config.show_wrong_key == on) break :blk;
+                self.config.show_wrong_key = on;
+                self.persisted.show_wrong_key = on;
+                self.needs_persist = true;
+                break :blk;
+            },
             .set_stage5_filter => |sf| blk: {
                 var next = self.config;
                 next.stage = .layers_combos;
@@ -971,8 +987,11 @@ pub const Controller = struct {
 
     /// The letter that has gone longest without progress, once it reached
     /// `stuck_after_rounds`, with the reason that holds it back.
+    /// Hidden in the letter-unlock stages (Stages 1 and 2), where the active
+    /// focus already targets the unmastered letter.
     pub fn stuckHelp(self: *const Controller) ?StuckHelp {
         if (self.config.mode != .tutor) return null;
+        if (self.config.stage == .home_row or self.config.stage == .all_letters) return null;
         const lm = &self.learning;
         var pick: ?usize = null;
         for (0..@min(lm.unlocked_count, 26)) |i| {
@@ -1016,8 +1035,10 @@ pub const Controller = struct {
     }
 
     /// The letter the current lesson is built around: the letter a refresh
-    /// lesson refreshes, or else `newLetterFocus`.
+    /// lesson refreshes, or else `newLetterFocus`. Null during a weak-spot
+    /// bigram lesson, which is built around `lesson_bigram` instead.
     pub fn lessonFocus(self: *const Controller) ?u21 {
+        if (self.lesson_bigram != null) return null;
         if (self.lesson_refresh) |ch| return ch;
         return self.newLetterFocus();
     }
@@ -1066,6 +1087,7 @@ pub const Controller = struct {
         for (self.learning.activeLetters()) |ch| {
             if (ch < 'a' or ch > 'z') continue;
             if (focus != null and focus.? == ch) continue;
+            if (self.lesson_bigram) |pair| if (ch == pair[0] or ch == pair[1]) continue;
             const st = self.learning.getStat(ch) orelse model.KeyStat{ .cp = ch };
             var weakness = 1 - std.math.clamp(st.confidence(target), 0, 1);
             if (self.slipOf(ch) != null) weakness = @max(weakness, slipped_weakness);
@@ -1118,6 +1140,10 @@ pub const Controller = struct {
         self.adoptCurrent();
         self.last_round_wpm = null;
         self.clearStalls();
+        self.lessons_since_weak_spot = 0;
+        self.lesson_bigram = null;
+        self.lessons_since_refresh = 0;
+        self.lesson_refresh = null;
         self.last_lesson = null;
         self.event_len = 0;
         self.pending_run = null;
@@ -1140,6 +1166,7 @@ pub const Controller = struct {
         self.persisted.guidance_mode = config.guidance;
         self.persisted.daily_goal_minutes = config.daily_goal_minutes;
         self.persisted.refresh_slipped = config.refresh_slipped;
+        self.persisted.show_wrong_key = config.show_wrong_key;
         if (config.mode == .tutor) {
             self.active = false;
         }
@@ -1180,12 +1207,16 @@ pub const Controller = struct {
     }
 
     /// The slowest letter pair of the unlocked letters when the next lesson is
-    /// due to be a weak-spot lesson.
+    /// due to be a weak-spot lesson and enough real words contain it.
     fn weakSpotPair(self: *const Controller) ?[2]u8 {
         const stage = self.config.stage;
         if (stage != .home_row and stage != .all_letters) return null;
-        if (self.config.weak_spot_active or self.slow_round_next) return null;
+        if (self.config.weak_spot_active or self.slow_round_next or self.refresh_hold_next) return null;
         if (self.lessons_since_weak_spot + 1 < weak_spot_every) return null;
+        const mask = if (stage == .home_row)
+            generator.maskFromSlice(self.learning.firstLetters())
+        else
+            self.learning.unlockedMask();
         var slowest: [8]model.BigramStat = undefined;
         for (self.learning.slowestBigrams(3, &slowest)) |bg| {
             if (bg.prev > 'z' or bg.cur > 'z' or bg.prev < 'a' or bg.cur < 'a') continue;
@@ -1193,6 +1224,7 @@ pub const Controller = struct {
             if (!self.learning.isUnlocked(pair[0]) or !self.learning.isUnlocked(pair[1])) continue;
             if (stage == .home_row and (std.mem.indexOfScalar(u8, self.learning.firstLetters(), pair[0]) == null or
                 std.mem.indexOfScalar(u8, self.learning.firstLetters(), pair[1]) == null)) continue;
+            if (!generator.hasBigramWordPool(mask, pair)) continue;
             return pair;
         }
         return null;
@@ -1611,6 +1643,7 @@ pub const Controller = struct {
         self.persisted.letter_order = self.config.letter_order;
         self.persisted.daily_goal_minutes = self.config.daily_goal_minutes;
         self.persisted.refresh_slipped = self.config.refresh_slipped;
+        self.persisted.show_wrong_key = self.config.show_wrong_key;
 
         const state = try storage.buildProfileState(
             arena.allocator(),
@@ -2030,8 +2063,14 @@ test "a lesson names keys that turned green and stuck help appears after four fl
         try t.expectEqual(@as(u21, 's'), open.cp);
         try t.expect(!open.newly_green);
         try t.expectEqual(@as(u32, 0), open.misses);
-        if (round_idx < 4) try t.expect(owner.stuckHelp() == null);
+        try t.expect(owner.stuckHelp() == null);
     }
+    // Letter-unlock stages (Stages 1 and 2) never show the stuck-help strip.
+    owner.config.stage = .all_letters;
+    try t.expect(owner.stuckHelp() == null);
+
+    // Outside the unlock stages, stuck help appears after four flat lessons.
+    owner.config.stage = .shift;
     const help = owner.stuckHelp().?;
     try t.expectEqual(@as(u21, 's'), help.cp);
     try t.expectEqual(StuckReason.speed, help.reason);
@@ -2432,6 +2471,7 @@ test "leaving a person drops the lesson in progress and their settings, counting
     _ = owner.bindProfile(profile, null);
     try owner.dispatch(owner.action(.{ .set_target_wpm = 35 }), 0);
     try owner.dispatch(owner.action(.{ .set_refresh_slipped = false }), 0);
+    try owner.dispatch(owner.action(.{ .set_show_wrong_key = true }), 0);
     var now: u64 = 1_000_000;
     try owner.start();
     try typeLesson(owner, &now, 0);
@@ -2449,6 +2489,7 @@ test "leaving a person drops the lesson in progress and their settings, counting
     try t.expect(!owner.active and owner.last_lesson == null and owner.pending_run == null);
     try t.expectEqual(@as(f32, 20), owner.config.target_wpm);
     try t.expect(owner.config.refresh_slipped);
+    try t.expect(!owner.config.show_wrong_key);
 
     // The next person has no progress on this layout yet and starts fresh.
     _ = owner.bindProfile(profile, null);
@@ -2460,4 +2501,56 @@ test "leaving a person drops the lesson in progress and their settings, counting
     try t.expectEqual(rounds, saved.state.total_rounds);
     try t.expectApproxEqAbs(@as(f32, 35), saved.state.target_wpm, 0.001);
     try t.expect(!saved.state.refresh_slipped);
+    try t.expect(saved.state.show_wrong_key);
+
+    // Rebinding restores show_wrong_key for that person.
+    _ = owner.bindProfile(profile, saved.state);
+    try t.expect(owner.config.show_wrong_key);
+}
+
+test "a weak-spot bigram lesson clears the letter focus, skips pairs with too few words, and yields to practise_key" {
+    const t = std.testing;
+    const owner = try t.allocator.create(Controller);
+    defer t.allocator.destroy(owner);
+    owner.* = .init(@splat(1));
+    const profile = alphabetProfile(0x56);
+    _ = owner.bindProfile(profile, .{ .unlocked_count = 23, .active_stage = 2, .focus_cp = 'j' });
+
+    // An impossible/rare pair ("jj") has fewer than min_word_pool words and is
+    // skipped; the next slowest viable pair ("st") is used instead.
+    for (0..4) |_| {
+        owner.learning.recordBigramSample('j', 'j', 950);
+        owner.learning.recordBigramSample('s', 't', 800);
+    }
+    owner.lessons_since_weak_spot = weak_spot_every - 1;
+    try owner.start();
+    try t.expectEqual(@as(?[2]u8, .{ 's', 't' }), owner.lesson_bigram);
+    try t.expectEqual(@as(?u21, null), owner.lessonFocus());
+    try t.expectEqual(@as(?u21, 'j'), owner.newLetterFocus());
+    var weakness: [26]f32 = undefined;
+    try t.expect(owner.letterWeakness(owner.lessonFocus(), &weakness));
+    try t.expectEqual(@as(f32, 0), weakness['s' - 'a']);
+    try t.expectEqual(@as(f32, 0), weakness['t' - 'a']);
+
+    // Every word in the generated lesson contains "st".
+    var words = std.mem.splitScalar(u21, owner.session.reference[0..owner.session.reference_len], ' ');
+    while (words.next()) |w| {
+        var found = false;
+        for (0..w.len -| 1) |k| found = found or (w[k] == 's' and w[k + 1] == 't');
+        try t.expect(found);
+    }
+
+    // Asking to practise a specific letter is not overridden by a weak-spot lesson.
+    owner.lessons_since_weak_spot = weak_spot_every - 1;
+    try owner.dispatch(owner.action(.{ .practise_key = .{ .cp = 'j', .slow = false } }), 0);
+    try t.expectEqual(@as(?[2]u8, null), owner.lesson_bigram);
+    try t.expectEqual(@as(?u21, 'j'), owner.lessonFocus());
+
+    // When only pairs with too few words exist, lesson_bigram stays null.
+    owner.learning.bigram_len = 0;
+    for (0..4) |_| owner.learning.recordBigramSample('j', 'j', 950);
+    owner.lessons_since_weak_spot = weak_spot_every - 1;
+    try owner.start();
+    try t.expectEqual(@as(?[2]u8, null), owner.lesson_bigram);
+    try t.expectEqual(@as(?u21, 'j'), owner.lessonFocus());
 }
