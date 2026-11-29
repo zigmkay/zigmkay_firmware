@@ -1,0 +1,173 @@
+name: Companion Homebrew cask
+
+# Opens (or updates) a pull request on the Homebrew tap with the cask for a
+# published companion release. Release Companion calls it after publishing;
+# run it by hand to retry or to add a release published without it. Without
+# the HOMEBREW_TAP_TOKEN secret (a token that may push branches and open pull
+# requests on the tap) it only leaves a notice. Preview releases update only a
+# zigmkay@preview cask that the tap already carries. See
+# companion/docs/preview-releases.md.
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Published companion release tag (e.g. companion-v0.3.1)
+        required: true
+        type: string
+      commit_sha:
+        description: Commit whose release tool renders the cask
+        required: true
+        type: string
+    secrets:
+      HOMEBREW_TAP_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published companion release tag (e.g. companion-v0.3.1)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: companion-homebrew-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
+jobs:
+  homebrew:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY || 'zigmkay/homebrew-tap' }}
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Check for the tap token
+        id: gate
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set; ${TAP_REPOSITORY} was not updated for ${RELEASE_TAG}."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          ref: ${{ inputs.commit_sha || github.sha }}
+          path: source
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          repository: ${{ env.TAP_REPOSITORY }}
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        if: steps.gate.outputs.enabled == 'true'
+        with:
+          version: 0.17.0
+          use-tool-cache: true
+          cache-key: tc1
+          cache-size-limit: 4096
+      - name: Render the cask from the published checksums
+        id: cask
+        if: steps.gate.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_TAG" != companion-v* ]]; then
+            echo "::error::'${RELEASE_TAG}' is not a companion release tag (companion-v<version>)."
+            exit 1
+          fi
+          if [ "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != false ]; then
+            echo "::error::Release ${RELEASE_TAG} is not published."
+            exit 1
+          fi
+          version="${RELEASE_TAG#companion-v}"
+          channel=()
+          token=zigmkay
+          if [[ "$version" == *-preview.* ]]; then
+            if [ ! -f "tap/Casks/zigmkay@preview.rb" ]; then
+              echo "::notice::${TAP_REPOSITORY} has no zigmkay@preview cask; preview ${version} was not added to it."
+              exit 0
+            fi
+            channel=(--preview)
+            token=zigmkay@preview
+          fi
+          (cd source/companion && test "$(zig version)" = 0.17.0 && zig build tools -Donly=practice -j3)
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir "$RUNNER_TEMP/release"
+          path=$(source/companion/zig-out/bin/release homebrew-cask ${channel[@]+"${channel[@]}"} "$version" "$RUNNER_TEMP/release/SHA256SUMS" "$GITHUB_WORKSPACE/tap")
+          if git -C tap diff --quiet -- "$path" && git -C tap ls-files --error-unmatch "$path" >/dev/null 2>&1; then
+            echo "::notice::${TAP_REPOSITORY} already carries ${token} ${version}."
+            exit 0
+          fi
+          git -C tap diff -- "$path" || true
+          base=$(git -C tap rev-parse --abbrev-ref HEAD)
+          branch="${token}-${version}"
+          git -C tap config user.name "github-actions[bot]"
+          git -C tap config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap switch -C "$branch"
+          git -C tap add -- "$path"
+          git -C tap commit -m "${token} ${version}"
+          {
+            echo "changed=true"
+            echo "path=${path}"
+            echo "token=${token}"
+            echo "version=${version}"
+            echo "base=${base}"
+            echo "branch=${branch}"
+          } >> "$GITHUB_OUTPUT"
+      - name: Validate the cask with Homebrew against the published release
+        if: steps.cask.outputs.changed == 'true'
+        env:
+          CASK_PATH: ${{ steps.cask.outputs.path }}
+          CASK_TOKEN: ${{ steps.cask.outputs.token }}
+        run: |
+          set -euo pipefail
+          brew style "tap/$CASK_PATH"
+          # Tap the committed branch under the tap's own name, e.g. zigmkay/tap.
+          owner="${TAP_REPOSITORY%%/*}"
+          name="${TAP_REPOSITORY#*/}"
+          tap="${owner}/${name#homebrew-}"
+          brew tap "$tap" "$GITHUB_WORKSPACE/tap"
+          # Homebrew loads casks of third-party taps only once they are trusted.
+          if brew trust --help >/dev/null 2>&1; then brew trust --tap "$tap"; fi
+          brew audit --cask --online --strict "$tap/$CASK_TOKEN"
+          brew fetch --cask --arch=intel "$tap/$CASK_TOKEN"
+          brew install --cask "$tap/$CASK_TOKEN"
+          test -x "/Applications/Zigmkay.app/Contents/MacOS/zigmkay-companion"
+          brew uninstall --cask --zap "$tap/$CASK_TOKEN"
+          test ! -e /Applications/Zigmkay.app
+      - name: Open or update the tap pull request
+        if: steps.cask.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          CASK_TOKEN: ${{ steps.cask.outputs.token }}
+          CASK_VERSION: ${{ steps.cask.outputs.version }}
+          BASE: ${{ steps.cask.outputs.base }}
+          BRANCH: ${{ steps.cask.outputs.branch }}
+        run: |
+          set -euo pipefail
+          git -C tap push --force origin "HEAD:refs/heads/${BRANCH}"
+          if [ "$(gh pr view "$BRANCH" --repo "$TAP_REPOSITORY" --json state --jq .state 2>/dev/null || true)" = OPEN ]; then
+            echo "::notice::Updated the open ${TAP_REPOSITORY} pull request for ${BRANCH}."
+            exit 0
+          fi
+          release_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${RELEASE_TAG}"
+          run_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          printf '%s\n' \
+            "Updates \`${CASK_TOKEN}\` to [${RELEASE_TAG}](${release_url})." \
+            "" \
+            "Rendered by \`release homebrew-cask\` from the release's \`SHA256SUMS\` and validated with \`brew style\`, \`brew audit --cask --online --strict\`, \`brew fetch --arch=intel\` and \`brew install\`/\`uninstall --zap\` on macOS in [this run](${run_url})." \
+            > "$RUNNER_TEMP/pr-body.md"
+          gh pr create --repo "$TAP_REPOSITORY" --base "$BASE" --head "$BRANCH" \
+            --title "${CASK_TOKEN} ${CASK_VERSION}" --body-file "$RUNNER_TEMP/pr-body.md"

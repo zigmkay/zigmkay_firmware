@@ -172,8 +172,9 @@ zig-out/bin/release homebrew-cask --preview 0.4.0-preview.1 \
   tools/homebrew/SHA256SUMS-0.4.0-preview.1 tools/homebrew
 ```
 
-After the Release Companion workflow publishes a release, its `homebrew` job
-renders the cask into a checkout of the tap on macOS. It validates the cask with
+After the Release Companion workflow publishes a release, it runs the
+[Companion Homebrew cask](../../.github/workflows/companion-homebrew.yml)
+workflow, which renders the cask into a checkout of the tap on macOS. It validates the cask with
 `brew style`, `brew audit --cask --online --strict`, an Intel `brew fetch`, and
 an install and `--zap` uninstall of the published DMG. Then it pushes the
 branch `zigmkay-<version>` to the tap and opens a pull request, or updates the
@@ -183,17 +184,18 @@ repository alone, with read and write access to its contents and pull requests.
 Without the secret the job only leaves a notice. The repository variable
 `HOMEBREW_TAP_REPOSITORY` names another tap repository. Preview releases update
 `zigmkay@preview` only when the tap already has `Casks/zigmkay@preview.rb`;
-otherwise they leave a notice. A release published from a tag pushed by hand,
-without the Release Companion workflow, does not update the tap.
+otherwise they leave a notice. To retry, or for a release published from a tag
+pushed by hand, run Companion Homebrew cask from the Actions tab with the
+release tag, for example `companion-v0.3.1`.
 
 To set up the tap once:
 
 1. Create the public repository `zigmkay/homebrew-tap` with a default branch,
    for example with a README.
-2. Add the `HOMEBREW_TAP_TOKEN` secret to this repository. The next release then
-   opens the pull request that adds `Casks/zigmkay.rb`.
-3. To offer the current release right away, render its cask into a clone of the
-   tap and commit `Casks/zigmkay.rb`:
+2. Add the `HOMEBREW_TAP_TOKEN` secret to this repository.
+3. Run Companion Homebrew cask with the current release tag and merge the pull
+   request it opens on the tap, which adds `Casks/zigmkay.rb`. Without the
+   workflow, render the cask into a clone of the tap and commit it:
 
    ```sh
    gh release download companion-vX.Y.Z --repo zigmkay/zigmkay_firmware \
