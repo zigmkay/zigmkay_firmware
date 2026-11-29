@@ -1,8 +1,11 @@
-//! Preview validation, packaging and inventory. No device access or publishing.
+//! Preview validation, packaging, inventory and Homebrew casks. No device
+//! access or publishing.
 const std = @import("std");
 const builtin = @import("builtin");
 const jobs = @import("companion-jobs");
 const options = @import("release-options");
+const release_version = @import("release_version.zig");
+const homebrew = @import("homebrew_cask.zig");
 const pins = options;
 const a = std.heap.page_allocator;
 const version = options.application_version;
@@ -17,23 +20,8 @@ const platforms = [_][]const u8{
 pub fn validateTag(tag: []const u8, expected: []const u8) !void {
     if (!std.mem.startsWith(u8, tag, "v")) return error.InvalidPreviewTag;
     const text = tag[1..];
-    if (std.mem.indexOf(u8, text, "-preview.")) |marker| {
-        var numbers = std.mem.splitScalar(u8, text[0..marker], '.');
-        for (0..3) |_| try decimal(numbers.next() orelse return error.InvalidPreviewTag);
-        if (numbers.next() != null) return error.InvalidPreviewTag;
-        try decimal(text[marker + "-preview.".len ..]);
-    } else {
-        var numbers = std.mem.splitScalar(u8, text, '.');
-        for (0..3) |_| try decimal(numbers.next() orelse return error.InvalidPreviewTag);
-        if (numbers.next() != null) return error.InvalidPreviewTag;
-    }
+    _ = try release_version.channel(text);
     if (!std.mem.eql(u8, text, expected)) return error.PreviewVersionMismatch;
-}
-
-fn decimal(value: []const u8) !void {
-    if (value.len == 0 or (value.len > 1 and value[0] == '0')) return error.InvalidPreviewTag;
-    for (value) |c| if (!std.ascii.isDigit(c)) return error.InvalidPreviewTag;
-    _ = std.fmt.parseInt(u32, value, 10) catch return error.InvalidPreviewTag;
 }
 
 fn run(io: std.Io, argv: []const []const u8) ![]const u8 {
@@ -825,7 +813,48 @@ pub fn main(init: std.process.Init) !void {
         try sizes.check();
     } else if (args.len == 4 and std.mem.eql(u8, args[1], "finalize")) {
         try finalize(init.io, args[2], args[3]);
+    } else if (args.len >= 5 and args.len <= 6 and std.mem.eql(u8, args[1], "homebrew-cask")) {
+        const preview = args.len == 6;
+        if (preview and !std.mem.eql(u8, args[2], "--preview")) return error.InvalidReleaseArguments;
+        const rest = args[args.len - 3 ..];
+        const path = try homebrewCask(init.io, if (preview) .preview else .stable, rest[0], rest[1], rest[2]);
+        var stdout = std.Io.File.stdout().writer(init.io, &.{});
+        try stdout.interface.print("{s}\n", .{path});
     } else return error.InvalidReleaseArguments;
+}
+
+/// Write the `channel` cask for `release` into `tap/Casks` and return its
+/// path relative to `tap`. `sums` is the release's `SHA256SUMS` file.
+fn homebrewCask(io: std.Io, channel: homebrew.Channel, release: []const u8, sums: []const u8, tap: []const u8) ![]const u8 {
+    var cask: std.Io.Writer.Allocating = .init(a);
+    defer cask.deinit();
+    try homebrew.render(&cask.writer, channel, release, try read(io, sums));
+    const relative = try std.fmt.allocPrint(a, "Casks/{s}.rb", .{homebrew.token(channel)});
+    try std.Io.Dir.cwd().createDirPath(io, try join(&.{ tap, "Casks" }));
+    try write(io, try join(&.{ tap, relative }), cask.written());
+    return relative;
+}
+
+test {
+    _ = release_version;
+    _ = homebrew;
+}
+
+test "the homebrew-cask command writes the cask into the tap's Casks directory" {
+    const t = std.testing;
+    var temp = t.tmpDir(.{});
+    defer temp.cleanup();
+    const root = try temp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try temp.dir.writeFile(t.io, .{ .sub_path = "SHA256SUMS", .data = @embedFile("homebrew/SHA256SUMS-0.3.1") });
+    const sums = try join(&.{ root, "SHA256SUMS" });
+    const tap = try join(&.{ root, "tap" });
+    try t.expectEqualStrings("Casks/zigmkay.rb", try homebrewCask(t.io, .stable, "0.3.1", sums, tap));
+    const written = try temp.dir.readFileAlloc(t.io, "tap/Casks/zigmkay.rb", t.allocator, .limited(64 * 1024));
+    defer t.allocator.free(written);
+    try t.expectEqualStrings(@embedFile("homebrew/Casks/zigmkay.rb"), written);
+    try t.expectError(error.PreviewVersionNeedsPreviewCask, homebrewCask(t.io, .stable, "0.4.0-preview.1", sums, tap));
+    try t.expectError(error.FileNotFound, homebrewCask(t.io, .stable, "0.3.1", try join(&.{ root, "missing" }), tap));
 }
 
 test "preview tags are canonical and must match the package version" {
