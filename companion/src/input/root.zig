@@ -10,6 +10,12 @@ pub const KeyMap = @import("KeyMap.zig").KeyMap;
 /// Compile/link capability, not evidence that the desktop's active layout is known.
 pub const native_available = @import("options").native_available;
 pub const hid_to_platform = @import("hid_to_platform.zig");
+pub const dead_keys = @import("dead_keys.zig");
+/// The desktop session's own keymap on Linux; `void` without the native bridge.
+pub const LinuxSession = if (native_available and @import("builtin").os.tag == .linux)
+    @import("platform/linux.zig").Session
+else
+    void;
 
 pub const TextResult = struct {
     /// UTF-8 encoded bytes, if key-label (e.g. "BACKSPACE", "F11"), we smuggle ScanCode in here
@@ -61,6 +67,10 @@ pub fn isLayoutDependent(code: u16) bool {
 }
 
 // ─── Tests ───────────────────────────────────────────────────────────────────
+
+test {
+    _ = dead_keys;
+}
 
 test "keyLabel: layout-dependent keys return true" {
     try testing.expect(isLayoutDependent(@backingInt(ScanCode.KC_A)));

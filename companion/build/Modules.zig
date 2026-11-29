@@ -631,6 +631,10 @@ pub fn inputKeymap(b: *std.Build, root_file: std.Build.LazyPath, keycodes: *Modu
         .linux => {
             module.addCSourceFile(.{ .file = b.path("src/input/platform/linux.c"), .flags = &.{"-std=c11"} });
             module.linkSystemLibrary("xkbcommon", .{});
+            // The session's own keymap: Wayland and X11 (`linuxSession*`).
+            module.linkSystemLibrary("xkbcommon-x11", .{});
+            module.linkSystemLibrary("xcb", .{});
+            module.linkSystemLibrary("wayland-client", .{});
             native.linuxPaths(b, module, target);
         },
         else => unreachable,

@@ -19,8 +19,9 @@ pub const Provenance = enum { unavailable, active_macos, active_session, default
 /// A shift level of a key in the session keymap.
 pub const Level = struct { shift: bool = false, level3: bool = false };
 
-/// The desktop session's keymap on Linux, as the application's windowing
-/// library knows it from the compositor (X11 or Wayland), AltGr level included.
+/// The desktop session's keymap on Linux, as the compositor (Wayland) or the
+/// X server reports it, AltGr level included. The application reads it through
+/// the bridge's `zkeymap.LinuxSession`, or else through its windowing library.
 pub const SessionKeymap = struct {
     /// The Unicode character that HID `usage` types at `level`, or 0 when it
     /// types none. Values of 0x110000 and up name non-character keys.

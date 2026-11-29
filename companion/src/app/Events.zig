@@ -16,6 +16,8 @@ root: u32,
 close: bool = false,
 quit: bool = false,
 lost_focus: bool = false,
+/// SDL reported a new keymap or layout group.
+keymap_changed: bool = false,
 times: [512]desktop.practice.EventTime = undefined,
 time_count: usize = 0,
 
@@ -48,5 +50,6 @@ pub fn raw(self: *Events, event: Backend.c.SDL_Event) !bool {
         return true;
     }
     if (event.type == Backend.c.SDL_EVENT_WINDOW_FOCUS_LOST and event.window.windowID == self.root) self.lost_focus = true;
+    if (event.type == Backend.c.SDL_EVENT_KEYMAP_CHANGED) self.keymap_changed = true;
     return false;
 }
