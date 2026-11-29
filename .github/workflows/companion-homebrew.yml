@@ -129,6 +129,9 @@ jobs:
       - name: Validate the cask with Homebrew against the published release
         if: steps.cask.outputs.changed == 'true'
         env:
+          # brew audit --online queries the GitHub API; anonymous requests share
+          # the runner's rate limit.
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
           CASK_PATH: ${{ steps.cask.outputs.path }}
           CASK_TOKEN: ${{ steps.cask.outputs.token }}
         run: |
