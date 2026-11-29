@@ -2,6 +2,25 @@
 const std = @import("std");
 const labels = @import("labels.zig");
 const zkeymap = @import("zkeymap");
+const Modifiers = @import("layout-model").Modifiers;
+
+/// The modifiers of a key on `host` with Shift and the third level, the level
+/// Option types on macOS and AltGr (Right Alt) on Windows and Linux. Left Alt
+/// types no characters on Windows and Linux.
+pub fn levelModifiers(host: labels.Host, shift: bool, third_level: bool) Modifiers {
+    return .{
+        .left_shift = shift,
+        .left_alt = third_level and host == .macos,
+        .right_alt = third_level and host != .macos,
+    };
+}
+
+/// The toggle caption of the third level on `host`.
+pub fn thirdLevelName(host: labels.Host) []const u8 {
+    return if (host == .macos) option_name else "AltGr";
+}
+
+const option_name = labels.keycap_symbols.Symbol.literal(.option) ++ " Option";
 
 pub const Cache = struct {
     arena: std.heap.ArenaAllocator,
@@ -29,13 +48,19 @@ pub const Cache = struct {
             if (zkeymap.isLayoutDependent(@intCast(code)) and code != 44) {
                 const result = translator.keyToText(.{
                     .tap_keycode = @intCast(code),
-                    .tap_modifiers = .{ .left_shift = mods & 1 != 0, .left_alt = mods & 2 != 0 },
+                    .tap_modifiers = levelModifiers(host, mods & 1 != 0, mods & 2 != 0),
                 });
                 if (result.len > result.data.len) return error.InvalidPaletteTranslation;
                 if (result.len != 0) {
                     text = result.data[0..result.len];
                     if (!std.unicode.utf8ValidateSlice(text)) return error.InvalidPaletteTranslation;
                     entry.* = try a.dupe(u8, text);
+                    continue;
+                }
+                // Without a character on the third level (AltGr on Windows),
+                // the US caption would name a character the key does not type.
+                if (mods & 2 != 0) {
+                    entry.* = "";
                     continue;
                 }
             }
@@ -58,7 +83,68 @@ pub const Cache = struct {
     pub fn caption(self: *const Cache, code: u8, shift: bool, option: bool) []const u8 {
         return self.captions[@as(usize, @intFromBool(shift)) | (@as(usize, @intFromBool(option)) << 1)][code];
     }
+
+    /// The modifiers a chord picked with these toggles carries on the host.
+    pub fn modifiers(self: *const Cache, shift: bool, third_level: bool) Modifiers {
+        return levelModifiers(self.host, shift, third_level);
+    }
 };
+
+test "the third level is Option on macOS and AltGr on Windows and Linux" {
+    const t = std.testing;
+    try t.expectEqual(Modifiers{ .left_alt = true }, levelModifiers(.macos, false, true));
+    try t.expectEqual(Modifiers{ .right_alt = true }, levelModifiers(.windows, false, true));
+    try t.expectEqual(Modifiers{ .left_shift = true, .right_alt = true }, levelModifiers(.linux, true, true));
+    try t.expectEqual(Modifiers{ .left_shift = true }, levelModifiers(.windows, true, false));
+    try t.expectEqualStrings("AltGr", thirdLevelName(.windows));
+    try t.expectEqualStrings("AltGr", thirdLevelName(.linux));
+    try t.expect(std.mem.indexOf(u8, thirdLevelName(.macos), "Option") != null);
+}
+
+test "AltGr captions and chords on a German Windows layout" {
+    const t = std.testing;
+    // German: AltGr+Q types @. Left Alt types nothing.
+    const German = struct {
+        pub fn keyToText(_: *@This(), input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+            if (input.tap_keycode != 20) return .{};
+            const mods = input.tap_modifiers;
+            const text: u8 = if (mods.right_alt) '@' else if (mods.left_alt) return .{} else if (mods.left_shift) 'Q' else 'q';
+            return .{ .data = .{ text, 0, 0, 0 }, .len = 1 };
+        }
+    };
+    var translator: German = .{};
+    var cache = try Cache.init(t.allocator, .windows, "German", 1, &translator);
+    defer cache.deinit();
+    try t.expectEqualStrings("@", cache.caption(20, false, true));
+    try t.expectEqualStrings("Q", cache.caption(20, true, false));
+    try t.expectEqual(Modifiers{ .right_alt = true }, cache.modifiers(false, true));
+    // A key with no AltGr character stays blank instead of showing its US caption.
+    try t.expectEqualStrings("", cache.caption(29, false, true));
+    try t.expectEqualStrings("", cache.caption(51, true, true));
+    // Keys the layout does not translate keep their labels on every level.
+    try t.expectEqualStrings(cache.caption(58, false, false), cache.caption(58, false, true));
+}
+
+test "the OS keyboard has the ISO key and translates it" {
+    const t = std.testing;
+    var found = false;
+    for (rows) |row| for (row) |key| {
+        if (key.code == 100) found = true;
+    };
+    try t.expect(found);
+    // German Mac: the ISO key types § and Shift ±.
+    const Mac = struct {
+        pub fn keyToText(_: *@This(), input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+            if (input.tap_keycode != 100) return .{};
+            return if (input.tap_modifiers.left_shift) .{ .data = .{ 0xC2, 0xB1, 0, 0 }, .len = 2 } else .{ .data = .{ 0xC2, 0xA7, 0, 0 }, .len = 2 };
+        }
+    };
+    var translator: Mac = .{};
+    var cache = try Cache.init(t.allocator, .macos, "German", 1, &translator);
+    defer cache.deinit();
+    try t.expectEqualStrings("§", cache.caption(100, false, false));
+    try t.expectEqualStrings("±", cache.caption(100, true, false));
+}
 
 pub const HostKey = struct { code: u8, name: []const u8 = "", units: f32 = 1 };
 
@@ -127,7 +213,9 @@ pub const rows = [_][]const HostKey{
         .{ .code = 40, .units = 2.25 },
     },
     &.{
-        .{ .code = 225, .name = "Shift", .units = 2.25 },
+        .{ .code = 225, .name = "Shift", .units = 1.25 },
+        // The ISO key: < > | on PC layouts, § ± on Mac layouts.
+        .{ .code = 100 },
         .{ .code = 29 },
         .{ .code = 27 },
         .{ .code = 6 },

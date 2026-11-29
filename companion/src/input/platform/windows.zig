@@ -32,13 +32,28 @@ pub const WindowsKeyMap = opaque {
         buf_len: usize,
     ) usize;
 
+    extern "user32" fn GetKeyboardLayout(thread: u32) callconv(.winapi) ?*anyopaque;
+    extern "user32" fn MapVirtualKeyExW(code: u32, map_type: u32, layout: ?*anyopaque) callconv(.winapi) u32;
+    const MAPVK_VSC_TO_VK = 1;
+
+    /// The virtual key of a physical key in the active layout. Letters, digits
+    /// and punctuation are mapped from their scan code, because Windows layouts
+    /// move these virtual keys (German swaps Y/Z and moves the umlauts).
+    fn virtualKey(code: u8) ?u8 {
+        if (hid.hidToWinScanCode(code)) |scan| {
+            const vk = MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK, GetKeyboardLayout(0));
+            if (vk != 0 and vk <= 0xFF) return @intCast(vk);
+        }
+        return hid.hidToWinVk(code);
+    }
+
     pub fn keyToText(km: *WindowsKeyMap, input: root.KeyCodeFire) root.TextResult {
-        const vk = hid.hidToWinVk(input.tap_keycode) orelse return .{};
+        const vk = virtualKey(input.tap_keycode) orelse return .{};
         var result = root.TextResult{};
         result.len = @intCast(windowsKeyMapTranslate(
             km,
             vk,
-            hid.toPlatformMods(input.tap_modifiers),
+            hid.toWindowsMods(input.tap_modifiers),
             input.dead,
             &result.data,
             result.data.len,

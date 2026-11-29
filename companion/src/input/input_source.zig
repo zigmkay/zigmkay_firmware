@@ -5,15 +5,59 @@ const builtin = @import("builtin");
 const zkeymap = @import("zkeymap");
 pub const native_available = zkeymap.native_available;
 /// The retained Linux bridge builds a default XKB map; it does not discover the
-/// active X11/Wayland input source. Persistent composition is macOS-only.
+/// active X11/Wayland input source. The application injects the session's
+/// keymap instead (`Source.useSession`). Persistent composition is macOS-only.
 pub const active_source_identity_available = builtin.os.tag == .macos and native_available;
 pub const persistent_translation_available = builtin.os.tag == .macos and native_available;
 
 /// Provenance of layout-dependent translation, not merely bridge availability.
 /// Linux's XKB map is compiled from process defaults (or a US fallback), not
-/// obtained from the active X11/Wayland session. No active-layout injection is
-/// supported by the retained C bridge.
-pub const Provenance = enum { unavailable, active_macos, default_xkb, native_fallback };
+/// obtained from the active X11/Wayland session; `active_session` means the
+/// application injected the session's keymap.
+pub const Provenance = enum { unavailable, active_macos, active_session, default_xkb, native_fallback };
+
+/// A shift level of a key in the session keymap.
+pub const Level = struct { shift: bool = false, level3: bool = false };
+
+/// The desktop session's keymap on Linux, as the application's windowing
+/// library knows it from the compositor (X11 or Wayland), AltGr level included.
+pub const SessionKeymap = struct {
+    /// The Unicode character that HID `usage` types at `level`, or 0 when it
+    /// types none. Values of 0x110000 and up name non-character keys.
+    key: *const fn (usage: u8, level: Level) u32,
+    /// Whether Right Alt is AltGr (ISO_Level3_Shift) in this keymap.
+    altgr: *const fn () bool,
+
+    /// Linux types the third level only with AltGr. Ctrl+Alt is a shortcut
+    /// there, and Left Alt changes no level.
+    pub fn level(keymap: SessionKeymap, mods: zkeymap.hid_to_platform.Modifiers) Level {
+        return .{
+            .shift = mods.left_shift or mods.right_shift,
+            .level3 = mods.right_alt and keymap.altgr(),
+        };
+    }
+
+    pub fn keyToText(keymap: SessionKeymap, input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+        const code = keymap.key(input.tap_keycode, keymap.level(input.tap_modifiers));
+        if (code < 0x20 or code == 0x7F or code >= 0x110000) return .{};
+        var result = zkeymap.TextResult{};
+        result.len = std.unicode.utf8Encode(@intCast(code), &result.data) catch return .{};
+        return result;
+    }
+
+    /// Changes whenever the keymap's characters do, such as on a layout switch.
+    pub fn fingerprint(keymap: SessionKeymap) u64 {
+        var hash: std.hash.Wyhash = .init(0);
+        hash.update(&.{@intFromBool(keymap.altgr())});
+        for (0..256) |usage| {
+            if (!zkeymap.isLayoutDependent(@intCast(usage))) continue;
+            for ([_]Level{ .{}, .{ .shift = true }, .{ .level3 = true }, .{ .shift = true, .level3 = true } }) |at| {
+                hash.update(std.mem.asBytes(&keymap.key(@intCast(usage), at)));
+            }
+        }
+        return hash.final();
+    }
+};
 
 pub fn platformProvenance() Provenance {
     if (!native_available) return .unavailable;
@@ -45,9 +89,20 @@ pub const Source = struct {
     layout_id_buffer: [256]u8 = @splat(0),
     layout_id_len: usize = 0,
     fallback: ?zkeymap.KeyMap = null,
+    /// Linux: the session keymap, preferred over the default XKB map.
+    session: ?SessionKeymap = null,
+    session_fingerprint: ?u64 = null,
 
-    pub fn provenance(_: *const Source) Provenance {
+    pub fn provenance(self: *const Source) Provenance {
+        if (self.session != null) return .active_session;
         return platformProvenance();
+    }
+
+    /// Translates with the session's keymap from now on. The next `refresh`
+    /// reports a change, and so does every later change of the keymap.
+    pub fn useSession(self: *Source, keymap: SessionKeymap) void {
+        self.session = keymap;
+        self.session_fingerprint = null;
     }
 
     pub fn hasActiveLayout(self: *const Source) bool {
@@ -85,8 +140,13 @@ pub const Source = struct {
     /// Poll actual ID; IME sources use the active keyboard layout as a fallback.
     pub fn refresh(self: *Source) bool {
         if (builtin.os.tag != .macos) {
-            const changed = self.id_len == 0;
-            const name = if (!native_available) "native translation unavailable" else if (builtin.os.tag == .linux) "default XKB keymap" else "native fallback";
+            var changed = self.id_len == 0;
+            if (self.session) |keymap| {
+                const print = keymap.fingerprint();
+                changed = changed or self.session_fingerprint != print;
+                self.session_fingerprint = print;
+            }
+            const name = if (self.session != null) "session keyboard layout" else if (!native_available) "native translation unavailable" else if (builtin.os.tag == .linux) "default XKB keymap" else "native fallback";
             @memcpy(self.id_buffer[0..name.len], name);
             self.id_len = name.len;
             return changed;
@@ -136,6 +196,7 @@ pub const Source = struct {
             return result;
         }
         if (builtin.os.tag != .macos) {
+            if (self.session) |keymap| return keymap.keyToText(input);
             if (self.fallback) |*km| {
                 // Isolate each label from the existing backend's dead-key state.
                 km.resetState();
@@ -216,3 +277,61 @@ pub const Session = struct {
         return output[0..n];
     }
 };
+
+/// A German session keymap: Q types q, Q, @; AltGr is on Right Alt unless
+/// `altgr_present` is off, as in a US keymap.
+const TestKeymap = struct {
+    var altgr_present = true;
+    var switched = false;
+
+    fn key(usage: u8, at: Level) u32 {
+        return switch (usage) {
+            0x14 => if (at.level3) '@' else if (at.shift) 'Q' else 'q',
+            0x1C => if (switched) 'y' else 'z',
+            0x28 => '\r',
+            else => 0,
+        };
+    }
+
+    fn altgr() bool {
+        return altgr_present;
+    }
+
+    const keymap: SessionKeymap = .{ .key = key, .altgr = altgr };
+};
+
+test "session keymap types the third level with AltGr only" {
+    TestKeymap.altgr_present = true;
+    const keymap = TestKeymap.keymap;
+    try std.testing.expectEqualStrings("q", keymap.keyToText(.{ .tap_keycode = 0x14 }).slice());
+    try std.testing.expectEqualStrings("Q", keymap.keyToText(.{ .tap_keycode = 0x14, .tap_modifiers = .{ .right_shift = true } }).slice());
+    try std.testing.expectEqualStrings("@", keymap.keyToText(.{ .tap_keycode = 0x14, .tap_modifiers = .{ .right_alt = true } }).slice());
+    // Left Alt and Ctrl+Alt are shortcuts on Linux, never the third level.
+    try std.testing.expectEqualStrings("q", keymap.keyToText(.{ .tap_keycode = 0x14, .tap_modifiers = .{ .left_alt = true } }).slice());
+    try std.testing.expectEqualStrings("q", keymap.keyToText(.{ .tap_keycode = 0x14, .tap_modifiers = .{ .left_ctrl = true, .left_alt = true } }).slice());
+    // Control characters and unknown keys type no text.
+    try std.testing.expectEqualStrings("", keymap.keyToText(.{ .tap_keycode = 0x28 }).slice());
+    try std.testing.expectEqualStrings("", keymap.keyToText(.{ .tap_keycode = 0x04 }).slice());
+}
+
+test "session keymap without AltGr treats Right Alt as Alt" {
+    TestKeymap.altgr_present = false;
+    defer TestKeymap.altgr_present = true;
+    const text = TestKeymap.keymap.keyToText(.{ .tap_keycode = 0x14, .tap_modifiers = .{ .right_alt = true } });
+    try std.testing.expectEqualStrings("q", text.slice());
+}
+
+test "session keymap fingerprint follows a layout switch" {
+    const before = TestKeymap.keymap.fingerprint();
+    try std.testing.expectEqual(before, TestKeymap.keymap.fingerprint());
+    TestKeymap.switched = true;
+    defer TestKeymap.switched = false;
+    try std.testing.expect(before != TestKeymap.keymap.fingerprint());
+}
+
+test "an injected session keymap is the active layout's provenance" {
+    var source: Source = .{};
+    try std.testing.expect(source.provenance() != .active_session);
+    source.useSession(TestKeymap.keymap);
+    try std.testing.expectEqual(Provenance.active_session, source.provenance());
+}

@@ -464,8 +464,8 @@ test "host palette owns Unicode previews and chord actions refuse stale drops" {
     const Translator = struct {
         pub fn keyToText(_: *@This(), chord: desktop.assignment.Chord) struct { data: [4]u8, len: usize } {
             return if (chord.tap_keycode == 4) .{
-                .data = if (chord.tap_modifiers.left_alt) .{ 0xce, 0xbb, 0, 0 } else if (chord.tap_modifiers.left_shift) .{ 'A', 0, 0, 0 } else .{ 'a', 0, 0, 0 },
-                .len = if (chord.tap_modifiers.left_alt) 2 else 1,
+                .data = if (chord.tap_modifiers.right_alt) .{ 0xce, 0xbb, 0, 0 } else if (chord.tap_modifiers.left_shift) .{ 'A', 0, 0, 0 } else .{ 'a', 0, 0, 0 },
+                .len = if (chord.tap_modifiers.right_alt) 2 else 1,
             } else .{ .data = @splat(0), .len = 0 };
         }
     };

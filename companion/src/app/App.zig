@@ -16,7 +16,8 @@ const keyboard_onboarding = @import("onboarding-ui");
 const dialog = @import("folder-dialog");
 const window_placement = @import("window-placement");
 const single_instance = @import("single-instance");
-const Source = @import("input-source").Source;
+const input_source = @import("input-source");
+const Source = input_source.Source;
 const installed = @import("app-paths");
 const tray_backend = @import("native-tray");
 const native_events = @import("native-events");
@@ -202,6 +203,9 @@ pub fn init(app: *App, process: std.process.Init, mode: cli.Mode) !void {
     if (frame_limit == null and !mode.background())
         window_placement.place(app.native.window, true) catch |err|
             std.log.warn("Editor window placement failed: {t}", .{err});
+    // SDL knows the compositor's keymap on X11 and Wayland; the default XKB
+    // map of the input bridge does not.
+    if (builtin.os.tag == .linux) if (app.source) |*source| source.useSession(session_keymap);
     window_icon.apply(app.native.window);
     app.window = try dvui.Window.init(@src(), gpa, app.native.backend(), .{});
     errdefer app.window.deinit();
@@ -225,6 +229,23 @@ pub fn init(app: *App, process: std.process.Init, mode: cli.Mode) !void {
     try app.loadBundle();
     build_status.startup(app);
     maintenance.startup(app);
+}
+
+/// The session keymap as SDL tracks it. SDL scancodes are HID usages.
+const session_keymap: input_source.SessionKeymap = .{ .key = sessionKey, .altgr = sessionAltGr };
+
+fn sessionKey(usage: u8, level: input_source.Level) u32 {
+    const c = Backend.c;
+    var mods: c.SDL_Keymod = c.SDL_KMOD_NONE;
+    if (level.shift) mods |= c.SDL_KMOD_SHIFT;
+    if (level.level3) mods |= c.SDL_KMOD_MODE;
+    const key = c.SDL_GetKeyFromScancode(usage, mods, false);
+    return if (key & c.SDLK_SCANCODE_MASK != 0) 0x110000 else key;
+}
+
+fn sessionAltGr() bool {
+    const c = Backend.c;
+    return c.SDL_GetKeyFromScancode(c.SDL_SCANCODE_RALT, c.SDL_KMOD_NONE, false) == c.SDLK_MODE;
 }
 
 /// Releases everything in the reverse order of `init`.

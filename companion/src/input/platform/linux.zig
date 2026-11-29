@@ -5,7 +5,9 @@ const hid = @import("../hid_to_platform.zig");
 /// Wraps xkb_context + xkb_keymap + xkb_state + cached modifier indices.
 /// The bridge compiles process-default XKB rules (falling back to US); it does
 /// not query the active X11/Wayland layout. refresh recompiles those defaults,
-/// not the compositor's current layout. No active-map injection is available.
+/// not the compositor's current layout. The application translates with the
+/// session keymap instead (`input_source.SessionKeymap`); this map is the
+/// fallback without one.
 pub const LinuxKeyMap = opaque {
     extern fn linuxKeyMapInit() ?*LinuxKeyMap;
 
