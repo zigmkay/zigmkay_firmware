@@ -33,10 +33,40 @@ pub fn toPlatformMods(m: Modifiers) u8 {
     var result: u8 = 0;
     if (m.left_shift or m.right_shift) result |= 1 << 0;
     if (m.left_ctrl or m.right_ctrl) result |= 1 << 1;
-    if (m.left_alt or m.right_alt)
-        result |= 1 << 2; // TODO: windows handles right alt as ctrl+alt? Do we need to change the translation?
+    if (m.left_alt or m.right_alt) result |= 1 << 2;
     if (m.left_gui or m.right_gui) result |= 1 << 3;
     return result;
+}
+
+/// The platform modifier bits Windows translates with. Windows reports AltGr
+/// (Right Alt) as Ctrl+Alt, and `ToUnicodeEx` only types the third level when
+/// both are down, so `right_alt` adds Ctrl. On a layout without AltGr, Ctrl+Alt
+/// types nothing, just like Alt alone.
+pub fn toWindowsMods(m: Modifiers) u8 {
+    var result = toPlatformMods(m);
+    if (m.right_alt) result |= 1 << 1;
+    return result;
+}
+
+/// The PC (set 1) scan code of a key whose Windows virtual key depends on the
+/// layout: letters, digits and punctuation. Windows assigns these virtual keys
+/// per layout (German swaps Y/Z and puts Ö where US has `;`), so the virtual
+/// key must come from the scan code through the active layout, never from a
+/// US table. For these keys the scan code equals the evdev code.
+pub fn hidToWinScanCode(code: u8) ?u16 {
+    const sc = std.enums.fromInt(ScanCode, code) orelse return null;
+    return switch (sc) {
+        .KC_A, .KC_B, .KC_C, .KC_D, .KC_E, .KC_F, .KC_G, .KC_H, .KC_I, .KC_J, .KC_K, .KC_L, .KC_M => xkbEvdev(code),
+        .KC_N, .KC_O, .KC_P, .KC_Q, .KC_R, .KC_S, .KC_T, .KC_U, .KC_V, .KC_W, .KC_X, .KC_Y, .KC_Z => xkbEvdev(code),
+        .KC_1, .KC_2, .KC_3, .KC_4, .KC_5, .KC_6, .KC_7, .KC_8, .KC_9, .KC_0 => xkbEvdev(code),
+        .KC_MINUS, .KC_EQUAL, .KC_LEFT_BRACKET, .KC_RIGHT_BRACKET, .KC_BACKSLASH => xkbEvdev(code),
+        .KC_SEMICOLON, .KC_QUOTE, .KC_GRAVE, .KC_COMMA, .KC_DOT, .KC_SLASH, .KC_NONUS_BACKSLASH => xkbEvdev(code),
+        else => null,
+    };
+}
+
+fn xkbEvdev(code: u8) ?u16 {
+    return (hidToXkbKeycode(code) orelse return null) - 8;
 }
 
 // ─── macOS Carbon virtual key codes ──────────────────────────────────────────

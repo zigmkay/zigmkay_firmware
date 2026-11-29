@@ -16,7 +16,9 @@ const keyboard_onboarding = @import("onboarding-ui");
 const dialog = @import("folder-dialog");
 const window_placement = @import("window-placement");
 const single_instance = @import("single-instance");
-const Source = @import("input-source").Source;
+const input_source = @import("input-source");
+const zkeymap = @import("zkeymap");
+const Source = input_source.Source;
 const installed = @import("app-paths");
 const tray_backend = @import("native-tray");
 const native_events = @import("native-events");
@@ -202,6 +204,13 @@ pub fn init(app: *App, process: std.process.Init, mode: cli.Mode) !void {
     if (frame_limit == null and !mode.background())
         window_placement.place(app.native.window, true) catch |err|
             std.log.warn("Editor window placement failed: {t}", .{err});
+    // The session's keymap comes from the compositor or X server; the default
+    // XKB map of the input bridge does not know it.
+    if (builtin.os.tag == .linux) if (app.source) |*source| {
+        linux_keymap.open(app.native.window);
+        source.useSession(session_keymap);
+    };
+    errdefer linux_keymap.close();
     window_icon.apply(app.native.window);
     app.window = try dvui.Window.init(@src(), gpa, app.native.backend(), .{});
     errdefer app.window.deinit();
@@ -227,6 +236,65 @@ pub fn init(app: *App, process: std.process.Init, mode: cli.Mode) !void {
     maintenance.startup(app);
 }
 
+/// The session keymap: the bridge's when it has one, which keeps dead keys,
+/// else SDL's. SDL has no characters for dead keysyms and falls back to US
+/// keycodes for them. SDL scancodes are HID usages.
+const session_keymap: input_source.SessionKeymap = .{ .key = sessionKey, .altgr = sessionAltGr };
+
+/// The bridge's view of the session keymap on Linux, on SDL's connection to
+/// the windowing system. A namespace: `session_keymap` has no context.
+const linux_keymap = struct {
+    const Session = zkeymap.LinuxSession;
+    const available = Session != void;
+    var session: if (available) ?*Session else ?noreturn = null;
+    var ready = false;
+
+    fn open(window: *Backend.c.SDL_Window) void {
+        if (!available) return;
+        const c = Backend.c;
+        const driver = std.mem.span(c.SDL_GetCurrentVideoDriver() orelse return);
+        session = if (std.mem.eql(u8, driver, "wayland"))
+            Session.wayland(c.SDL_GetPointerProperty(c.SDL_GetWindowProperties(window), c.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null) orelse return)
+        else if (std.mem.eql(u8, driver, "x11"))
+            Session.x11()
+        else
+            return;
+        if (session == null) std.log.warn("The {s} session keymap is unavailable; dead keys show US characters", .{driver});
+        sync();
+    }
+
+    /// SDL reported a new keymap or layout group: take it in too.
+    fn sync() void {
+        if (!available) return;
+        ready = if (session) |opened| opened.sync() else false;
+    }
+
+    /// Before SDL closes its connection to the windowing system.
+    fn close() void {
+        if (!available) return;
+        if (session) |opened| opened.deinit();
+        session = null;
+        ready = false;
+    }
+};
+
+fn sessionKey(usage: u8, level: input_source.Level) u32 {
+    if (linux_keymap.available and linux_keymap.ready)
+        return linux_keymap.session.?.key(usage, level.shift, level.level3);
+    const c = Backend.c;
+    var mods: c.SDL_Keymod = c.SDL_KMOD_NONE;
+    if (level.shift) mods |= c.SDL_KMOD_SHIFT;
+    if (level.level3) mods |= c.SDL_KMOD_MODE;
+    const key = c.SDL_GetKeyFromScancode(usage, mods, false);
+    return if (key & c.SDLK_SCANCODE_MASK != 0) 0x110000 else key;
+}
+
+fn sessionAltGr() bool {
+    if (linux_keymap.available and linux_keymap.ready) return linux_keymap.session.?.altgr();
+    const c = Backend.c;
+    return c.SDL_GetKeyFromScancode(c.SDL_SCANCODE_RALT, c.SDL_KMOD_NONE, false) == c.SDLK_MODE;
+}
+
 /// Releases everything in the reverse order of `init`.
 pub fn deinit(app: *App) void {
     maintenance.deinit(app);
@@ -241,6 +309,7 @@ pub fn deinit(app: *App) void {
     app.live.deinit();
     app.tray.deinit();
     app.window.deinit();
+    linux_keymap.close();
     app.native.deinit();
     app.captions.deinit();
     if (app.source) |*source| source.deinit();
@@ -572,6 +641,10 @@ pub fn interruptPractice(app: *App, reason: anyerror, now_us: u64) void {
 /// A host input source change pauses the run, which can no longer be scored.
 fn refreshSource(app: *App, now_us: u64) !void {
     const source = if (app.source) |*value| value else return;
+    if (app.events.keymap_changed) {
+        app.events.keymap_changed = false;
+        linux_keymap.sync();
+    }
     if (!source.refresh()) return;
     app.revision = try std.math.add(u64, app.revision, 1);
     const practice = &app.tutor.controller;

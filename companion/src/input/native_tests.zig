@@ -5,6 +5,11 @@ const root = @import("root.zig");
 const KeyMap = root.KeyMap;
 const ScanCode = root.ScanCode;
 
+test {
+    // The Linux bridge's session keymap, only where the bridge is linked.
+    if (root.LinuxSession != void) _ = @import("session_tests.zig");
+}
+
 test "KeyMap: basic latin letters (US layout assumed)" {
     var km: KeyMap = undefined;
     KeyMap.init(&km);

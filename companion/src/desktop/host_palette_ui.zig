@@ -45,8 +45,7 @@ pub fn draw(view: *View, model: *const desktop.model.Model, cache: *const deskto
     if (tap_editor) hint(theme, .{ .x = 152 + source_w + 14, .y = 18, .w = 250, .h = 28 });
     const symbols = desktop.labels.keycap_symbols.Symbol;
     if (toggle(theme, view.shift, symbols.literal(.shift) ++ " Shift", "os.shift", .{ .x = panel_rect.w - 172, .y = 14, .w = 72, .h = 30 })) view.shift = !view.shift;
-    const option = if (cache.host == .macos) symbols.literal(.option) ++ " Option" else "Alt";
-    if (toggle(theme, view.option, option, "os.option", .{ .x = panel_rect.w - 92, .y = 14, .w = 72, .h = 30 })) view.option = !view.option;
+    if (toggle(theme, view.option, desktop.host_palette.thirdLevelName(cache.host), "os.option", .{ .x = panel_rect.w - 92, .y = 14, .w = 72, .h = 30 })) view.option = !view.option;
     // A drag started from an older input source preview no longer matches its captions.
     if (view.source_revision != null and view.source_revision.? != cache.revision) cancelDrag(view);
     view.source_revision = cache.revision;
@@ -54,14 +53,14 @@ pub fn draw(view: *View, model: *const desktop.model.Model, cache: *const deskto
     var result: ?Chord = null;
     // Rows are centered; one unit is a regular key and its gap.
     var widest: f32 = 0;
-    for (desktop.host_palette.rows) |row| {
+    for (desktop.host_palette.rows(cache.host)) |row| {
         var units: f32 = 0;
         for (row) |key| units += key.units;
         widest = @max(widest, units);
     }
     const unit = @min(@as(f32, 64), (panel_rect.w - 40) / widest);
     const left = (panel_rect.w - widest * unit) / 2;
-    for (desktop.host_palette.rows, 0..) |row, ri| {
+    for (desktop.host_palette.rows(cache.host), 0..) |row, ri| {
         var x: f32 = left;
         for (row, 0..) |key, ki| {
             const caption = cache.caption(key.code, view.shift, view.option);
@@ -78,7 +77,7 @@ pub fn draw(view: *View, model: *const desktop.model.Model, cache: *const deskto
             opts.corners = .all(6);
             opts.color_fill = .{ .color = theme.keycap };
             opts.tag = try std.fmt.allocPrint(dvui.currentWindow().arena(), "os.key.{d}", .{key.code});
-            if (try dragSource(view, model, key.code, caption, size, opts)) |action| {
+            if (try dragSource(view, model, cache, key.code, caption, size, opts)) |action| {
                 if (result == null) result = action;
             }
             x += unit * key.units;
@@ -89,7 +88,7 @@ pub fn draw(view: *View, model: *const desktop.model.Model, cache: *const deskto
 
 /// A key that starts a chord drag on press. Returns the chord when the drag is
 /// released on the key itself instead of on a drop target.
-fn dragSource(view: *View, model: *const desktop.model.Model, code: u8, caption: []const u8, size: f32, opts: dvui.Options) !?Chord {
+fn dragSource(view: *View, model: *const desktop.model.Model, cache: *const desktop.host_palette.Cache, code: u8, caption: []const u8, size: f32, opts: dvui.Options) !?Chord {
     var key: dvui.ButtonWidget = undefined;
     key.init(@src(), .{}, opts);
     defer key.deinit();
@@ -97,13 +96,14 @@ fn dragSource(view: *View, model: *const desktop.model.Model, code: u8, caption:
     for (dvui.events()) |*event| {
         if (!key.matchEvent(event) or event.evt != .mouse) continue;
         const mouse = event.evt.mouse;
-        if (mouse.action == .press and mouse.button == .left) {
+        // A blank key types nothing at this level, so it offers no chord.
+        if (mouse.action == .press and mouse.button == .left and caption.len != 0) {
             event.handle(@src(), key.data());
             dvui.captureMouse(key.data(), event.num);
             dvui.focusWidget(key.data().id, null, null);
             view.drag = try Chord.capture(model, .{
                 .tap_keycode = code,
-                .tap_modifiers = .{ .left_shift = view.shift, .left_alt = view.option },
+                .tap_modifiers = cache.modifiers(view.shift, view.option),
             });
             dvui.dragPreStart(.left, mouse.p, .{ .name = "key_chord", .cursor = .crosshair });
         } else if (mouse.action == .motion and dvui.captured(key.data().id)) {

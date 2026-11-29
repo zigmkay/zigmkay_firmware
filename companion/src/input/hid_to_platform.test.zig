@@ -134,3 +134,28 @@ test "hidToXkbKeycode: modifier codes return null" {
 test "hidToXkbKeycode: invalid code returns null" {
     try testing.expect(hid.hidToXkbKeycode(0xFF) == null);
 }
+
+test "toWindowsMods: AltGr is Ctrl+Alt, left Alt stays Alt" {
+    try testing.expectEqual(@as(u8, 0b0110), hid.toWindowsMods(.{ .right_alt = true }));
+    try testing.expectEqual(@as(u8, 0b0100), hid.toWindowsMods(.{ .left_alt = true }));
+    try testing.expectEqual(@as(u8, 0b0111), hid.toWindowsMods(.{ .right_alt = true, .left_shift = true }));
+    try testing.expectEqual(@as(u8, 0b0001), hid.toWindowsMods(.{ .right_shift = true }));
+}
+
+test "hidToWinScanCode: layout-dependent keys use their PC scan code" {
+    try testing.expectEqual(@as(?u16, 0x10), hid.hidToWinScanCode(@backingInt(ScanCode.KC_Q)));
+    try testing.expectEqual(@as(?u16, 0x15), hid.hidToWinScanCode(@backingInt(ScanCode.KC_Y)));
+    try testing.expectEqual(@as(?u16, 0x2C), hid.hidToWinScanCode(@backingInt(ScanCode.KC_Z)));
+    try testing.expectEqual(@as(?u16, 0x27), hid.hidToWinScanCode(@backingInt(ScanCode.KC_SEMICOLON)));
+    try testing.expectEqual(@as(?u16, 0x1A), hid.hidToWinScanCode(@backingInt(ScanCode.KC_LEFT_BRACKET)));
+    try testing.expectEqual(@as(?u16, 0x29), hid.hidToWinScanCode(@backingInt(ScanCode.KC_GRAVE)));
+    try testing.expectEqual(@as(?u16, 0x56), hid.hidToWinScanCode(@backingInt(ScanCode.KC_NONUS_BACKSLASH)));
+    try testing.expectEqual(@as(?u16, 0x0B), hid.hidToWinScanCode(@backingInt(ScanCode.KC_0)));
+}
+
+test "hidToWinScanCode: fixed and numpad keys keep their virtual key" {
+    try testing.expect(hid.hidToWinScanCode(@backingInt(ScanCode.KC_ENTER)) == null);
+    try testing.expect(hid.hidToWinScanCode(@backingInt(ScanCode.KC_SPACE)) == null);
+    try testing.expect(hid.hidToWinScanCode(@backingInt(ScanCode.KC_KP_1)) == null);
+    try testing.expect(hid.hidToWinScanCode(0xFF) == null);
+}

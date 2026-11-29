@@ -177,7 +177,13 @@ Keyboard panel: the edited layer as a chip in its color, the board name in
 geometry fidelity note moves to a small muted line at the bottom.
 
 OS keyboard: a compact host keyboard whose keys draw the same symbols as the
-canvas; Shift and Option toggles on the right of its header.
+canvas; Shift and third-level toggles on the right of its header. The
+third level is Option on macOS (`left_alt`) and AltGr on Windows and Linux
+(`right_alt`), since Left Alt types no characters there. Linux reads the
+session's keymap from SDL, so the AltGr level follows the active layout.
+A key that types nothing on the third level stays blank and offers no chord.
+Dead keys show their accent on Windows and macOS; on Linux SDL has no
+character for them, so they show the US character.
 
 Key halves and editors (screen 18, decided 2026-11-19, issue daf47e9): a
 click on the upper half of a key selects it and opens the tap editor as a

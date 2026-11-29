@@ -25,11 +25,7 @@ void windowsKeyMapDeinit(WindowsKeyMap *km) {
     free(km);
 }
 
-void windowsKeyMapRefresh(WindowsKeyMap *km) {
-    if (!km) return;
-    km->hkl = GetKeyboardLayout(0);
-    km->pending_dead = 0;
-}
+
 
 static void build_key_state(uint8_t mods, BYTE key_state[256]) {
     memset(key_state, 0, 256);
@@ -52,10 +48,22 @@ static size_t utf16_to_utf8(const WCHAR *wbuf, int wbuf_len, uint8_t *buf, size_
     return (size_t)(utf8_len > 0 ? utf8_len : 0);
 }
 
-static void flush_dead_key(HKL hkl, WCHAR *out) {
+/// Ends a pending dead key with a space, which also clears it from Windows'
+/// own keyboard state. Returns the spacing form of the accent, e.g. "^".
+static int flush_dead_key(HKL hkl, WCHAR *out) {
     BYTE key_state[256];
     memset(key_state, 0, 256);
-    ToUnicodeEx(VK_SPACE, 0, key_state, out, 8, 0, hkl);
+    return ToUnicodeEx(VK_SPACE, 0, key_state, out, 8, 0, hkl);
+}
+
+void windowsKeyMapRefresh(WindowsKeyMap *km) {
+    if (!km) return;
+    if (km->pending_dead) {
+        WCHAR flush[8];
+        flush_dead_key(km->hkl, flush);
+    }
+    km->hkl = GetKeyboardLayout(0);
+    km->pending_dead = 0;
 }
 
 size_t windowsKeyMapTranslate(WindowsKeyMap *km, uint8_t vk, uint8_t mods, bool is_dead,
@@ -87,18 +95,16 @@ size_t windowsKeyMapTranslate(WindowsKeyMap *km, uint8_t vk, uint8_t mods, bool 
 
     if (km->pending_dead) {
         km->pending_dead = 0;
-        BYTE key_state[256];
-        memset(key_state, 0, 256);
         WCHAR flush[8];
-        ToUnicodeEx(VK_SPACE, 0, key_state, flush, 8, 0, km->hkl);
+        flush_dead_key(km->hkl, flush);
     }
 
     int result = translate_key(km->hkl, vk, mods, wbuf, 8);
     if (result < 0) {
-        km->pending_dead = 1;
-        km->pending_vk = vk;
-        km->pending_mods = mods;
-        return 0;
+        // A dead key: return its accent and leave no state for the next key.
+        WCHAR flush[8];
+        int flush_r = flush_dead_key(km->hkl, flush);
+        return flush_r > 0 ? utf16_to_utf8(flush, flush_r, buf, buf_len) : 0;
     }
     if (result <= 0) return 0;
     return utf16_to_utf8(wbuf, result, buf, buf_len);

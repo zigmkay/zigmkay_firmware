@@ -7,6 +7,7 @@ test {
     _ = @import("keycap_symbols.zig");
     _ = @import("labels.zig");
     _ = @import("label_cache.zig");
+    _ = @import("host_palette.zig");
     _ = @import("physical_view.zig");
     _ = @import("flash_runtime.zig");
     _ = @import("event_history.zig");
