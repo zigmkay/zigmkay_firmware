@@ -66,6 +66,12 @@ pub const Cache = struct {
             }
             entry.* = try a.dupe(u8, text);
         };
+        // Right Alt is AltGr where it types a third level: Windows types none
+        // with it on a US layout, and Linux makes it level 3 only in keymaps
+        // with AltGr.
+        if (host != .macos and hasThirdLevel(&captions)) {
+            for (&captions) |*variant| variant[230] = "AltGr";
+        }
         return .{
             .arena = arena,
             .captions = captions,
@@ -73,6 +79,15 @@ pub const Cache = struct {
             .revision = revision,
             .host = host,
         };
+    }
+
+    fn hasThirdLevel(captions: *const [4][256][]const u8) bool {
+        for (0..256) |code| {
+            if (!zkeymap.isLayoutDependent(@intCast(code)) or code == 44) continue;
+            const third = captions[2][code];
+            if (third.len != 0 and !std.mem.eql(u8, third, captions[0][code])) return true;
+        }
+        return false;
     }
 
     pub fn deinit(self: *Cache) void {
@@ -117,6 +132,8 @@ test "AltGr captions and chords on a German Windows layout" {
     defer cache.deinit();
     try t.expectEqualStrings("@", cache.caption(20, false, true));
     try t.expectEqualStrings("Q", cache.caption(20, true, false));
+    try t.expectEqualStrings("AltGr", cache.caption(230, false, false));
+    try t.expectEqualStrings("AltGr", cache.caption(230, true, true));
     try t.expectEqual(Modifiers{ .right_alt = true }, cache.modifiers(false, true));
     // A key with no AltGr character stays blank instead of showing its US caption.
     try t.expectEqualStrings("", cache.caption(29, false, true));
@@ -125,10 +142,32 @@ test "AltGr captions and chords on a German Windows layout" {
     try t.expectEqualStrings(cache.caption(58, false, false), cache.caption(58, false, true));
 }
 
+test "Right Alt is plain Alt on layouts without a third level" {
+    const t = std.testing;
+    // US on Windows: Right Alt types nothing. US on Linux: the session keymap
+    // has no AltGr, so the third level types the base characters.
+    const Us = struct {
+        windows: bool,
+        pub fn keyToText(self: *@This(), input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+            if (input.tap_keycode != 20) return .{};
+            if (input.tap_modifiers.right_alt and self.windows) return .{};
+            return .{ .data = .{ if (input.tap_modifiers.left_shift) 'Q' else 'q', 0, 0, 0 }, .len = 1 };
+        }
+    };
+    for ([_]labels.Host{ .windows, .linux }) |host| {
+        var translator: Us = .{ .windows = host == .windows };
+        var cache = try Cache.init(t.allocator, host, "US", 1, &translator);
+        defer cache.deinit();
+        try t.expectEqualStrings("Alt", cache.caption(230, false, false));
+        try t.expectEqualStrings("Alt", cache.caption(226, false, false));
+        try t.expectEqualStrings("Ctrl", cache.caption(228, false, false));
+    }
+}
+
 test "the OS keyboard has the ISO key and translates it" {
     const t = std.testing;
     var found = false;
-    for (rows) |row| for (row) |key| {
+    for (rows(.macos)) |row| for (row) |key| {
         if (key.code == 100) found = true;
     };
     try t.expect(found);
@@ -148,7 +187,7 @@ test "the OS keyboard has the ISO key and translates it" {
 
 pub const HostKey = struct { code: u8, name: []const u8 = "", units: f32 = 1 };
 
-pub const rows = [_][]const HostKey{
+const upper_rows = [_][]const HostKey{
     &.{
         .{ .code = 41 },
         .{ .code = 58 },
@@ -229,15 +268,68 @@ pub const rows = [_][]const HostKey{
         .{ .code = 229, .name = "Shift", .units = 1.75 },
         .{ .code = 82 },
     },
-    &.{
-        .{ .code = 224, .name = "Control", .units = 1.25 },
-        .{ .code = 226, .name = "Option", .units = 1.25 },
-        .{ .code = 227, .name = "Command", .units = 1.5 },
-        .{ .code = 44, .units = 5.5 },
-        .{ .code = 231, .name = "Command", .units = 1.5 },
-        .{ .code = 230, .name = "Option" },
-        .{ .code = 80 },
-        .{ .code = 81 },
-        .{ .code = 79 },
-    },
 };
+
+/// The bottom row of a Mac keyboard: no right Control.
+const mac_bottom = [_]HostKey{
+    .{ .code = 224, .name = "Control", .units = 1.25 },
+    .{ .code = 226, .name = "Option", .units = 1.25 },
+    .{ .code = 227, .name = "Command", .units = 1.5 },
+    .{ .code = 44, .units = 5.5 },
+    .{ .code = 231, .name = "Command", .units = 1.5 },
+    .{ .code = 230, .name = "Option" },
+    .{ .code = 80 },
+    .{ .code = 81 },
+    .{ .code = 79 },
+};
+
+/// The bottom row of a PC keyboard on Windows and Linux. Right Alt is AltGr
+/// on layouts with a third level.
+const pc_bottom = [_]HostKey{
+    .{ .code = 224, .name = "Ctrl", .units = 1.25 },
+    .{ .code = 227, .name = "Win", .units = 1.25 },
+    .{ .code = 226, .name = "Alt", .units = 1.25 },
+    .{ .code = 44, .units = 5.75 },
+    .{ .code = 230, .name = "AltGr", .units = 1.25 },
+    .{ .code = 228, .name = "Ctrl", .units = 1.25 },
+    .{ .code = 80 },
+    .{ .code = 81 },
+    .{ .code = 79 },
+};
+
+const mac_rows = upper_rows ++ [_][]const HostKey{&mac_bottom};
+const pc_rows = upper_rows ++ [_][]const HostKey{&pc_bottom};
+
+/// The OS keyboard of `host`, row by row.
+pub fn rows(host: labels.Host) []const []const HostKey {
+    return if (host == .macos) &mac_rows else &pc_rows;
+}
+
+test "the bottom row follows the host's keyboard" {
+    const t = std.testing;
+    const codes = struct {
+        fn of(host: labels.Host) [9]u8 {
+            const bottom = rows(host)[rows(host).len - 1];
+            var out: [9]u8 = undefined;
+            for (bottom, &out) |key, *code| code.* = key.code;
+            return out;
+        }
+    };
+    // Control, Option, Command, space, Command, Option on a Mac.
+    try t.expectEqual([9]u8{ 224, 226, 227, 44, 231, 230, 80, 81, 79 }, codes.of(.macos));
+    // Ctrl, Win, Alt, space, AltGr, Ctrl on Windows and Linux.
+    for ([_]labels.Host{ .windows, .linux }) |host|
+        try t.expectEqual([9]u8{ 224, 227, 226, 44, 230, 228, 80, 81, 79 }, codes.of(host));
+    // Every host's keyboard is as wide as its widest upper row.
+    var widest: f32 = 0;
+    for (upper_rows) |row| {
+        var units: f32 = 0;
+        for (row) |key| units += key.units;
+        widest = @max(widest, units);
+    }
+    for ([_][]const HostKey{ &mac_bottom, &pc_bottom }) |row| {
+        var units: f32 = 0;
+        for (row) |key| units += key.units;
+        try t.expectApproxEqAbs(widest, units, 0.001);
+    }
+}

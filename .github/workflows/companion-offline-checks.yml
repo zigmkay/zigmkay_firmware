@@ -42,8 +42,8 @@ jobs:
           cache-size-limit: 4096
       - name: Verify Zig version
         run: test "$(zig version)" = 0.17.0
-      - name: Install xkbcommon development library
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+      - name: Install xkbcommon, xcb and Wayland development libraries
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwayland-dev
       - name: Compile and test portable contracts and imported processor traces (no device access)
         timeout-minutes: 20
         run: zig build check test -j4 --test-timeout 180s --summary all

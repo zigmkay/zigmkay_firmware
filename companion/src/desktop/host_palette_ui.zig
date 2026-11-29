@@ -53,14 +53,14 @@ pub fn draw(view: *View, model: *const desktop.model.Model, cache: *const deskto
     var result: ?Chord = null;
     // Rows are centered; one unit is a regular key and its gap.
     var widest: f32 = 0;
-    for (desktop.host_palette.rows) |row| {
+    for (desktop.host_palette.rows(cache.host)) |row| {
         var units: f32 = 0;
         for (row) |key| units += key.units;
         widest = @max(widest, units);
     }
     const unit = @min(@as(f32, 64), (panel_rect.w - 40) / widest);
     const left = (panel_rect.w - widest * unit) / 2;
-    for (desktop.host_palette.rows, 0..) |row, ri| {
+    for (desktop.host_palette.rows(cache.host), 0..) |row, ri| {
         var x: f32 = left;
         for (row, 0..) |key, ki| {
             const caption = cache.caption(key.code, view.shift, view.option);
