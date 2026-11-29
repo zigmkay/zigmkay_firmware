@@ -174,25 +174,10 @@ pub fn drawSettingsPopover(
     }
     cy += settings_row_gap;
 
-    // 4. How typos are handled
-    presentation.label("Typos", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 13, theme.muted, null);
-    cy += 23;
-    const emodes = [_]struct { m: control.ErrorMode, lbl: []const u8 }{
-        .{ .m = .forgive, .lbl = "Forgiving" },
-        .{ .m = .stop_on_error, .lbl = "Stop on error" },
-    };
-    const emw = (inner_w - 4) / 2.0;
-    for (emodes, 0..) |em, i| {
-        const active = owner.config.error_mode == em.m;
-        if (pillButton(theme, em.lbl, .{ .x = pad + @as(f32, @floatFromInt(i)) * (emw + 4), .y = cy, .w = emw, .h = 28 }, active, 0xa400 + i) and pending.* == null) {
-            pending.* = .{ .set_error_mode = em.m };
-        }
-    }
-    cy += settings_row_gap;
-
-    // 5. Inline wrong-key display (left of cursor)
+    // 4. Inline wrong-key display (left of cursor)
     presentation.label("Show wrong key", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 13, theme.muted, null);
     cy += 23;
+    const emw = (inner_w - 4) / 2.0;
     const wrong_key_modes = [_]struct { on: bool, lbl: []const u8 }{
         .{ .on = true, .lbl = "On" },
         .{ .on = false, .lbl = "Off" },
@@ -207,7 +192,7 @@ pub fn drawSettingsPopover(
     presentation.label("Shows the mistyped key left of the cursor.", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 12, theme.muted, "practice.settings.wrong_key.hint");
     cy += settings_hint_gap;
 
-    // 6. Slipped green letters come back now and then
+    // 5. Slipped green letters come back now and then
     presentation.label("Refresh slipped letters", .{ .x = pad, .y = cy, .w = inner_w, .h = 18 }, 13, theme.muted, null);
     cy += 23;
     const refresh_modes = [_]struct { on: bool, lbl: []const u8, tag: []const u8 }{
@@ -259,11 +244,11 @@ const settings_row_gap: f32 = 38;
 const settings_hint_gap: f32 = 30;
 const settings_bottom_pad: f32 = 16;
 
-/// The settings popover's height for its content: four plain settings, two
+/// The settings popover's height for its content: three plain settings, two
 /// settings with a one-line hint, Reset characters, and the reset button or
 /// its confirmation.
 pub fn settingsHeight(confirming: bool) f32 {
-    const rows = 4 * (23 + settings_row_gap) + 2 * (23 + 32 + settings_hint_gap);
+    const rows = 3 * (23 + settings_row_gap) + 2 * (23 + 32 + settings_hint_gap);
     const reset: f32 = if (confirming) 54 else 34;
     return settings_head_h + settings_top + rows + 40 + reset + settings_bottom_pad;
 }

@@ -428,8 +428,6 @@ pub const Intent = union(enum) {
     stop,
     set_target_wpm: f32,
     set_guidance: GuidanceMode,
-    /// Changes how typos are handled; the lesson in progress keeps its mode.
-    set_error_mode: ErrorMode,
     /// Changes which letters come first; unlocked letters stay unlocked.
     set_letter_order: LetterOrder,
     set_daily_goal: u16,
@@ -606,14 +604,9 @@ pub const Controller = struct {
             self.config.stage = Stage.fromNumber(st.active_stage);
             self.config.target_wpm = target_wpm;
             self.config.guidance = st.guidance_mode;
-            self.config.error_mode = switch (st.error_mode) {
-                // Before schema 3 nobody could choose; the old default
-                // becomes the forgiving one.
-                .stop_on_error => if (st.schema_version < 3) .forgive else .stop_on_error,
-                .flow_backspace => .flow_backspace,
-                .forgive => .forgive,
-            };
-            self.persisted.error_mode = storageErrorMode(self.config.error_mode);
+            // The Tutor always uses forgiving input; older saves keep parsing cleanly.
+            self.config.error_mode = .forgive;
+            self.persisted.error_mode = .forgive;
             self.config.daily_goal_minutes = std.math.clamp(st.daily_goal_minutes, 5, 120);
             self.config.letter_order = st.letter_order;
             var order_buf: [26]u8 = undefined;
@@ -803,12 +796,6 @@ pub const Controller = struct {
                 self.clearStalls();
                 self.needs_persist = true;
                 break :blk try self.start();
-            },
-            .set_error_mode => |mode| blk: {
-                self.config.error_mode = mode;
-                self.persisted.error_mode = storageErrorMode(mode);
-                self.needs_persist = true;
-                break :blk;
             },
             .set_daily_goal => |mins| blk: {
                 const clamped = std.math.clamp(mins, 5, 120);
@@ -1190,7 +1177,7 @@ pub const Controller = struct {
                 text = try self.reference(&buffer);
             }
         }
-        try self.session.loadWithMode(text, self.config.error_mode);
+        try self.session.loadWithMode(text, .forgive);
         self.generation += 1;
         self.captured = self.current;
         self.captured_config = self.config;
@@ -1639,7 +1626,7 @@ pub const Controller = struct {
         self.persisted.active_stage = self.config.stage.number();
         self.persisted.target_wpm = self.config.target_wpm;
         self.persisted.guidance_mode = self.config.guidance;
-        self.persisted.error_mode = storageErrorMode(self.config.error_mode);
+        self.persisted.error_mode = .forgive;
         self.persisted.letter_order = self.config.letter_order;
         self.persisted.daily_goal_minutes = self.config.daily_goal_minutes;
         self.persisted.refresh_slipped = self.config.refresh_slipped;
@@ -1694,14 +1681,6 @@ pub fn firstCountFor(profile: ?*const layout_profile.LayoutProfile, order: Lette
     const p = profile orelse return @min(first_letters, len);
     if (order == .word_forming) return @min(first_letters, len);
     return if (p.zone1_len > 0) @min(p.zone1_len, len) else @min(@as(usize, 8), len);
-}
-
-fn storageErrorMode(mode: ErrorMode) storage.ErrorMode {
-    return switch (mode) {
-        .forgive => .forgive,
-        .stop_on_error => .stop_on_error,
-        .flow_backspace => .flow_backspace,
-    };
 }
 
 /// The single-character tap labels of one layer; 0 for any other key.
@@ -2199,6 +2178,16 @@ test "a save from before the word-forming order keeps its unlocked letters" {
     try t.expectEqual(ErrorMode.forgive, owner.config.error_mode);
     // 'q' was green, so it counts as mastered and stays unlocked.
     try t.expect(owner.learning.getStat('q').?.mastered);
+
+    // Schema 3 saves that previously chose stop_on_error also load as forgiving.
+    _ = owner.bindProfile(alphabetProfile(0x48), .{
+        .schema_version = 3,
+        .unlocked_count = 9,
+        .error_mode = .stop_on_error,
+    });
+    try t.expectEqual(ErrorMode.forgive, owner.config.error_mode);
+    try owner.start();
+    try t.expectEqual(ErrorMode.forgive, owner.session.error_mode);
 }
 
 test "tap/hold decisions are classified during a lesson, counted for it and saved" {

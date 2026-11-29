@@ -64,15 +64,14 @@ the letter moves again (Cmd works as well on macOS).
 The text card shows a clean three-line monospace window with live **WPM**,
 **accuracy**, elapsed time, and your **daily goal** bar:
 
-- **Forgiving (default):** a wrong key leaves the cursor where it is and marks
+- **Forgiving input:** a wrong key leaves the cursor where it is and marks
   the position quietly with a thin red line under the cursor; the wrong key
-  itself is not shown. Type the right key, or simply keep typing: once your next three
-  keys match the text after a skipped or wrong letter, the Tutor moves past it.
-  However many keys it took, a position counts as one mistake, and accuracy
-  counts positions. **Backspace** only takes back wrong keys, never accepted
-  text, and an extra Space at the start or between words is ignored.
-- **Stop on error** (Settings → Typos) waits for the right key and counts
-  every wrong key.
+  itself is not shown by default. Type the right key, or simply keep typing:
+  once your next three keys match the text after a skipped or wrong letter, the
+  Tutor moves past it. However many keys it took, a position counts as one
+  mistake, and accuracy counts positions. **Backspace** only takes back wrong
+  keys, never accepted text, and an extra Space at the start or between words
+  is ignored.
 - **Show wrong key** (Settings → Show wrong key) optionally displays the
   mistyped character in red directly to the left of the cursor, shifting only
   the already-typed part of the active line left by one character while the
@@ -348,7 +347,8 @@ practised characters this layout cannot type under **Not on this layout**, and
 asks for confirmation.
 
 Use the top-right **Settings** popover to adjust target speed (WPM), daily
-goal, guidance level, how typos are handled, or to reset all progress for the
+goal, guidance level, whether the mistyped key is shown left of the cursor,
+whether slipped letters get refresh lessons, or to reset all progress for the
 active profile.
 
 ## Test Layout Mode
@@ -411,8 +411,7 @@ is open, Esc closes it first and the field keeps holding the keys.
 
 Practice and Test layout always score the text your operating system delivers
 from the connected keyboard, and overlay real physical telemetry when your
-verified Zigmkay keyboard is connected (including a brief red flash on physical
-mis-keys with **Stop on error**). A layout that is not flashed yet cannot be practised: the Tutor shows
+verified Zigmkay keyboard is connected. A layout that is not flashed yet cannot be practised: the Tutor shows
 a notice above the keyboard when no keyboard is verified for the layout or when
 the editor holds changes the keyboard does not run yet. Flash the layout first.
 
