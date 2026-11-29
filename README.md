@@ -150,11 +150,11 @@ for the same firmware, written in Zig and living in [`companion/`](companion/).
 <table>
   <tr>
     <td width="50%"><img src="assets/screenshots/my-keyboards.png" alt="My Keyboards: the Leonardo Keycaprio with three saved layouts and a New layout card"></td>
-    <td width="50%"><img src="assets/screenshots/combos.png" alt="The Combos editor: 22 combos, a two-key picker on the PCB schematic and the combo's tap action"></td>
+    <td width="50%"><img src="assets/screenshots/combos.png" alt="Combos in the keymap: combo keycaps on the gaps between their trigger keys, one dragged free with leader lines, and the tap editor of the selected combo"></td>
   </tr>
   <tr>
     <td align="center"><sub>Your keyboards and layouts</sub></td>
-    <td align="center"><sub>Combos on the PCB schematic</sub></td>
+    <td align="center"><sub>Combos in the keymap</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="assets/screenshots/tutor.png" alt="Adaptive typing tutor with key-confidence strip, 3-line text stage, and Tap/Hold split keyboard guidance"></td>

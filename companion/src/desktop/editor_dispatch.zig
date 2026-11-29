@@ -8,12 +8,14 @@ const keys = @import("key_selection.zig");
 const layers = @import("layer_editor.zig");
 const variables = @import("variable_editor.zig");
 const chords = @import("chord_action.zig");
-pub const Open = enum { paths, combo, callback, editor, practice, encoders, keyboards };
+const combos = @import("combo_edit.zig");
+pub const Open = enum { paths, callback, editor, practice, encoders, keyboards };
 
 pub const Intent = union(enum) {
     select: struct { index: usize, extend: bool },
     layer: struct { kind: layers.Kind, target: p.LayerId, name: [129]u8 },
     variable: variables.Action,
+    combo: combos.Edit,
     chord: struct { chord: @import("assignment.zig").Chord, held: bool, target: ?usize },
     undo,
     redo,
@@ -67,6 +69,10 @@ pub const Request = struct {
             .selection = chords.selectionDigest(model),
             .intent = .{ .variable = action },
         };
+    }
+
+    pub fn fromCombo(edit: combos.Edit, model: *const Model) !Request {
+        return capture(model, .{ .combo = edit });
     }
 
     pub fn fromChord(action: chords.Action) Request {
@@ -226,6 +232,7 @@ pub const State = struct {
                 current.snapshot = captured.snapshot;
                 try variables.dispatch(model, current);
             },
+            .combo => |edit| try combos.dispatch(model, edit),
             .save => return .{ .save = captured },
             .build => return .{ .build = captured },
             .flash => return .{ .flash = captured },

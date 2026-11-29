@@ -1,12 +1,14 @@
 //! Retained physical editor over injected geometry and current owned captions.
 //! Every key has two halves: the upper one shows and edits the tap, the lower
-//! one the hold or autofire.
+//! one the hold or autofire. Combos of the shown layer are keycaps of their
+//! own; see `combo_caps_ui`.
 const std = @import("std");
 const dvui = @import("dvui");
 const desktop = @import("desktop-core");
 const layout = @import("layout-model");
 const p = @import("project");
 const ui = @import("editor-ui");
+pub const combo_caps = @import("combo_caps_ui.zig");
 
 /// The half of a key: what it does when tapped or when held.
 pub const Part = enum { tap, hold };
@@ -24,6 +26,12 @@ pub const View = struct {
     anchor: ?dvui.Rect.Physical = null,
     /// Keys using this variable on the shown layer are outlined.
     highlight: ?p.VariableId = null,
+    combos: combo_caps.View = .{},
+    /// The strip below the keyboard is free for the combo bar: no pending
+    /// edit or close question takes it.
+    bar_free: bool = true,
+    /// The combo bar took the strip this frame.
+    combo_bar: bool = false,
 };
 
 pub const Frame = struct {
@@ -38,7 +46,7 @@ pub const Frame = struct {
 
 pub const Result = union(enum) {
     select: desktop.key_selection.Action,
-    combo: desktop.key_selection.Action,
+    combo: desktop.combo_edit.Edit,
     encoders: desktop.key_selection.Action,
     chord: desktop.chord_action.Action,
 };
@@ -70,13 +78,22 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
     var muted = theme;
     muted.text = theme.muted;
     const chip_width = layerChipWidth(theme, doc.layers[model.layer].name);
-    const detail = try std.fmt.allocPrint(a, "{s} · {s}", .{ frame.board_name, frame.fidelity });
-    ui.label(muted, detail, .{ .x = 20 + chip_width + 14, .y = 26, .w = bounds.w - chip_width - 290, .h = 18 }, 12);
+    var on_layer: usize = 0;
+    for (doc.combos) |combo| on_layer += @intFromBool(combo.layer_id == doc.layers[model.layer].id);
+    const detail = try std.fmt.allocPrint(a, "{s} · {s} · {d} {s}", .{
+        frame.board_name,
+        frame.fidelity,
+        on_layer,
+        if (on_layer == 1) "combo" else "combos",
+    });
+    const switch_left = bounds.w - 20 - view_switch_width;
+    const controls_left = switch_left - combo_caps.header_width;
+    ui.label(muted, detail, .{ .x = 20 + chip_width + 14, .y = 26, .w = @max(40, controls_left - chip_width - 50), .h = 18 }, 12);
     var result: ?Result = null;
+    combo_caps.header(&view.combos, model, theme, switch_left - 12);
     if (try drawViewSwitch(view, theme, bounds.w)) |choice| {
         const captured = try desktop.key_selection.Action.capture(model, model.primary, false);
-        if (choice == 1) result = .{ .combo = captured };
-        if (choice == 2) result = .{ .encoders = captured };
+        if (choice == 1) result = .{ .encoders = captured };
     }
     view.canvas_focus = false;
     view.clicked = null;
@@ -86,6 +103,28 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
         view.drag = null;
         if (dvui.dragName("key_chord")) dvui.dragEnd();
     };
+    if (view.combos.picking) |picking| if (picking.target) |target| if (target >= doc.combos.len) {
+        view.combos.picking = null;
+    };
+    // Key placements by key index, for the combo caps.
+    const placed = try a.alloc(?desktop.physical_view.Placement, doc.key_ids.len);
+    @memset(placed, null);
+    for (plan) |item| if (item.placed.key_index < placed.len) {
+        placed[item.placed.key_index] = item.placed;
+    };
+    const fitted = desktop.physical_view.fit(frame.geometry, area);
+    const cap_list = try combo_caps.layout(&view.combos, model, placed, fitted);
+    // Caps lie over the keys, so they take their pointer events first.
+    if (combo_caps.input(&view.combos, cap_list, fitted, area)) |event| if (result == null) {
+        result = switch (event) {
+            .select => |chosen| blk: {
+                view.clicked = chosen.part;
+                break :blk .{ .combo = .{ .select = chosen.index } };
+            },
+            .move => |moved| .{ .combo = .{ .move = .{ .index = moved.index, .cap = moved.cap } } },
+        };
+    };
+    combo_caps.escape(&view.combos);
     const outlined = try a.alloc(bool, doc.key_ids.len);
     if (view.highlight) |id| p.variables.keysUsing(doc, model.layer, id, outlined) else @memset(outlined, false);
     for (plan) |item| try drawKey(view, model, frame, item, theme, &result);
@@ -95,6 +134,21 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
         const turn: ui.Turn = .{ .radians = item.placed.rotation, .pivot = r.center() };
         ui.turnedBox(.{ .x = r.x - 3, .y = r.y - 3, .w = r.w + 6, .h = r.h + 6 }, turn, .round(corner), theme.accent.opacity(0), theme.accent, 2.5);
     };
+    const selected_combo = model.selectedCombo();
+    combo_caps.outlineKeys(theme, cap_list, selected_combo, placed);
+    combo_caps.outlinePicked(theme, &view.combos, placed);
+    if (combo_caps.draw(theme, model, cap_list, placed, fitted, view.open)) |anchor| view.anchor = anchor;
+    combo_caps.remember(&view.combos, model, frame.labels);
+    // The combo bar replaces the key strip while a combo is selected or keys
+    // are being picked.
+    view.combo_bar = view.bar_free and (selected_combo != null or view.combos.picking != null);
+    if (view.combo_bar) {
+        const top = bounds.h - bar_height;
+        ui.divider(theme, .{ .x = 20, .y = top, .w = bounds.w - 40, .h = 1 }, 0xba8);
+        if (try combo_caps.bar(&view.combos, model, frame.labels, theme, .{ .x = 20, .y = top, .w = bounds.w - 40, .h = bar_height })) |edit| {
+            if (result == null) result = .{ .combo = edit };
+        }
+    }
     // A board with encoder actions shows its encoder between the halves; a
     // click opens the encoder editor like the Encoders segment.
     if (doc.encoders.len != 0) if (desktop.physical_view.encoderSlot(frame.geometry, desktop.physical_view.fit(frame.geometry, area))) |slot| {
@@ -169,13 +223,15 @@ fn drawLayerChip(theme: ui.Theme, name: []const u8, layer: usize) void {
     ui.caption(name, .{ .x = 48, .y = 18, .w = width - 56, .h = 30 }, style);
 }
 
-/// Keys, Combos and Encoders as a segmented control at the right of a panel
-/// `width` wide. Keys is the canvas; the other two open their editors.
-/// Returns the chosen segment when clicked.
+const view_switch_width: f32 = 64 + 88 + 8;
+
+/// Keys and Encoders as a segmented control at the right of a panel `width`
+/// wide. Keys is the canvas; Encoders opens its editor. Returns the chosen
+/// segment when clicked.
 fn drawViewSwitch(view: *View, theme: ui.Theme, width: f32) !?usize {
-    const names = [_][]const u8{ "Keys", "Combos", "Encoders" };
-    const widths = [_]f32{ 64, 80, 88 };
-    const track_w: f32 = widths[0] + widths[1] + widths[2] + 8;
+    const names = [_][]const u8{ "Keys", "Encoders" };
+    const widths = [_]f32{ 64, 88 };
+    const track_w: f32 = view_switch_width;
     const left = width - 20 - track_w;
     const track = dvui.box(@src(), .{}, .{
         .rect = .{ .x = left, .y = 16, .w = track_w, .h = 34 },
@@ -269,7 +325,8 @@ fn drawKey(
     const rect = ui.rect(item.placed.rect);
     const content = item.content;
     const transparent = isTransparent(content);
-    const selected = model.selected[index];
+    // A selected combo takes the selection; its keys are outlined instead.
+    const selected = model.selected[index] and model.selectedCombo() == null;
     const primary = selected and model.primary == index;
     const layer_color = ui.layerColor(theme, model.layer);
     const turned = item.placed.rotation != 0;
@@ -332,7 +389,11 @@ fn drawKey(
             .margin = .{},
             .data_out = &data,
         });
-        if (clicked and result.* == null) {
+        if (clicked and view.combos.picking != null) {
+            if (combo_caps.pick(&view.combos, index)) |edit| if (result.* == null) {
+                result.* = .{ .combo = edit };
+            };
+        } else if (clicked and result.* == null) {
             result.* = .{ .select = try desktop.key_selection.Action.capture(model, index, view.extend) };
             view.clicked = part;
         }
@@ -383,7 +444,7 @@ const topCorners = ui.topCorners;
 const bottomCorners = ui.bottomCorners;
 
 /// The lower half of an autofire key: the repeat icon and the interval.
-fn drawAutofire(theme: ui.Theme, bounds: dvui.Rect, interval: u16, id: u16, scale: f32, turn: ui.Turn) void {
+pub fn drawAutofire(theme: ui.Theme, bounds: dvui.Rect, interval: u16, id: u16, scale: f32, turn: ui.Turn) void {
     var buffer: [16]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, "{d}", .{interval}) catch "";
     const size = @max(9, 13 * scale);

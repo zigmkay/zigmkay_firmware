@@ -242,6 +242,9 @@ pub const Session = struct {
     /// created from a timing field and not yet applied. Owned by the arena.
     variables: []p.Variable,
     created: bool = false,
+    /// The edited combo while the model selects one. The session then holds
+    /// one draft, the combo's action, and applies it to the combo.
+    combo: ?usize = null,
 
     pub fn init(model: *const Model) !Session {
         var result: Session = undefined;
@@ -253,12 +256,15 @@ pub const Session = struct {
         result.arena = std.heap.ArenaAllocator.init(model.gpa);
         errdefer result.arena.deinit();
         const a = result.arena.allocator();
-        result.originals = try a.alloc(?p.Action, count);
-        result.drafts = try a.alloc(?p.Action, count);
-        result.resolved = try a.alloc(?p.Action, count);
-        result.source_layers = try a.alloc(?p.LayerId, count);
-        result.lower_resolved = try a.alloc(?p.Action, count);
-        result.lower_sources = try a.alloc(?p.LayerId, count);
+        result.combo = model.selectedCombo();
+        // A combo has one action; keys have one per key.
+        const slots = if (result.combo != null) 1 else count;
+        result.originals = try a.alloc(?p.Action, slots);
+        result.drafts = try a.alloc(?p.Action, slots);
+        result.resolved = try a.alloc(?p.Action, slots);
+        result.source_layers = try a.alloc(?p.LayerId, slots);
+        result.lower_resolved = try a.alloc(?p.Action, slots);
+        result.lower_sources = try a.alloc(?p.LayerId, slots);
         result.key_lengths = try a.alloc(usize, count);
         result.key_storage = try a.alloc([]u8, count);
         result.starting_id = try model.id();
@@ -266,12 +272,26 @@ pub const Session = struct {
         try result.loadVariables(model.document());
         result.layer_id = model.document().layers[model.layer].id;
         result.layer_index = model.layer;
-        result.selected = try a.dupe(bool, model.selected);
-        result.primary = model.primary;
         for (model.document().key_ids, 0..) |id, index| {
             if (id.len > 240) return error.KeyIdTooLong;
             result.key_storage[index] = try a.dupe(u8, id);
             result.key_lengths[index] = id.len;
+        }
+        if (result.combo) |combo| {
+            const action = model.document().combos[combo].action;
+            result.selected = try a.dupe(bool, &.{true});
+            result.primary = 0;
+            result.originals[0] = action;
+            result.drafts[0] = action;
+            result.resolved[0] = action;
+            result.source_layers[0] = result.layer_id;
+            result.lower_resolved[0] = null;
+            result.lower_sources[0] = null;
+            return result;
+        }
+        result.selected = try a.dupe(bool, model.selected);
+        result.primary = model.primary;
+        for (0..count) |index| {
             const original = model.document().layers[model.layer].actions[index];
             result.originals[index] = original;
             result.drafts[index] = original;
@@ -356,9 +376,10 @@ pub const Session = struct {
     pub fn stale(self: *const Session, model: *const Model) !bool {
         const id = try model.id();
         if (!std.mem.eql(u8, &id, &self.starting_id)) return true;
-        if (model.primary != self.primary or
-            model.layer != self.layer_index or
-            !std.mem.eql(bool, model.selected, self.selected) or
+        if (!std.meta.eql(model.selectedCombo(), self.combo)) return true;
+        if (self.combo == null and (model.primary != self.primary or
+            !std.mem.eql(bool, model.selected, self.selected))) return true;
+        if (model.layer != self.layer_index or
             model.document().key_ids.len != self.key_storage.len) return true;
         for (model.document().key_ids, 0..) |key, i| {
             if (!std.mem.eql(u8, key, self.key_storage[i][0..self.key_lengths[i]])) return true;
@@ -369,6 +390,7 @@ pub const Session = struct {
     pub fn apply(self: *Session, model: *Model) !bool {
         if (try self.stale(model)) return error.StaleSession;
         if (!self.dirty()) return false;
+        if (self.combo) |index| return self.applyCombo(model, index);
         if (self.layer_index == 0) {
             for (self.selected, self.drafts, self.originals) |selected, draft, original| {
                 if (selected and draft == null and original != null) return error.BaseCannotInherit;
@@ -397,8 +419,40 @@ pub const Session = struct {
         return true;
     }
 
+    /// The document's combos with the edited combo's draft.
+    fn comboDocument(self: *const Session, model: *const Model, index: usize, combos: []p.Combo) !p.Document {
+        var doc = model.document();
+        @memcpy(combos, doc.combos);
+        combos[index].action = self.drafts[0] orelse return error.ComboCannotBeTransparent;
+        doc.combos = combos;
+        if (self.variablesWithCreated()) |list| doc.variables = list;
+        return doc;
+    }
+
+    fn applyCombo(self: *Session, model: *Model, index: usize) !bool {
+        const combos = try model.gpa.alloc(p.Combo, model.document().combos.len);
+        defer model.gpa.free(combos);
+        var snapshot = model.current.snapshot;
+        snapshot.document = try self.comboDocument(model, index, combos);
+        const next_id = try p.snapshot.projectDigest(model.gpa, snapshot, model.board);
+        const created = self.created;
+        try model.setDocument(snapshot.document);
+        self.starting_id = next_id;
+        self.originals[0] = model.document().combos[index].action;
+        if (created) try self.loadVariables(model.document());
+        self.cancel();
+        return true;
+    }
+
     pub fn validate(self: *const Session, model: *const Model) !void {
         if (try self.stale(model)) return error.StaleSession;
+        if (self.combo) |index| {
+            const combos = try model.gpa.alloc(p.Combo, model.document().combos.len);
+            defer model.gpa.free(combos);
+            var snapshot = model.current.snapshot;
+            snapshot.document = try self.comboDocument(model, index, combos);
+            return p.snapshot.validate(snapshot, model.board);
+        }
         var layers: [p.Limits.layers]p.Layer = undefined;
         const count = model.document().layers.len;
         @memcpy(layers[0..count], model.document().layers);
@@ -419,7 +473,8 @@ pub const Session = struct {
         const old = self.drafts[i] orelse self.resolved[i];
         switch (op) {
             .unassign => self.drafts[i] = .none,
-            .inherit => if (self.layer_index != 0) {
+            // A combo always has an action of its own.
+            .inherit => if (self.layer_index != 0 and self.combo == null) {
                 self.drafts[i] = null;
                 self.resolved[i] = self.lower_resolved[i];
                 self.source_layers[i] = self.lower_sources[i];

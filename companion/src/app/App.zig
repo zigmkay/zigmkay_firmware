@@ -777,7 +777,7 @@ pub fn discardEditorWork(app: *App) void {
 
 pub fn closePopups(app: *App) void {
     app.view.modal = .none;
-    app.view.combo = null;
+    app.view.keyboard.combos = .{ .shown = app.view.keyboard.combos.shown };
     app.view.encoders = null;
 }
 

@@ -347,6 +347,42 @@ test "layouts without variables save without the fields variables added" {
     try std.testing.expectEqualStrings(bound, again);
 }
 
+test "combo cap positions are saved with the layout and leave the keymap and firmware identity unchanged" {
+    const gpa = std.testing.allocator;
+    const plain = try p.serialize(gpa, fixture);
+    defer gpa.free(plain);
+    try std.testing.expect(std.mem.indexOf(u8, plain, ".cap") == null);
+    var moved = fixture;
+    var combo = fixture.combos[0];
+    combo.cap = .{ .x = 150, .y = -275 };
+    moved.combos = &.{combo};
+    try p.validate(moved, board);
+    const bytes = try p.serialize(gpa, moved);
+    defer gpa.free(bytes);
+    const parsed = try p.parse(gpa, bytes, null);
+    defer p.deinit(gpa, parsed);
+    try std.testing.expectEqual(@as(?p.ComboCap, .{ .x = 150, .y = -275 }), parsed.combos[0].cap);
+    const before = try p.snapshot.identity(gpa, .{ .document = fixture, .sources = &.{} }, board);
+    const after = try p.snapshot.identity(gpa, .{ .document = moved, .sources = &.{} }, board);
+    try std.testing.expectEqualSlices(u8, &before.digest, &after.digest);
+    const plain_export = try p.exporter.generate(gpa, .{ .document = fixture, .sources = &.{} }, board);
+    defer gpa.free(plain_export);
+    const moved_export = try p.exporter.generate(gpa, .{ .document = moved, .sources = &.{} }, board);
+    defer gpa.free(moved_export);
+    // Only the snapshot id, which covers every saved byte, tells them apart.
+    var plain_lines = std.mem.splitScalar(u8, plain_export, '\n');
+    var moved_lines = std.mem.splitScalar(u8, moved_export, '\n');
+    while (plain_lines.next()) |line| {
+        const other = moved_lines.next().?;
+        if (std.mem.startsWith(u8, line, "pub const snapshot_id")) continue;
+        try std.testing.expectEqualStrings(line, other);
+    }
+    try std.testing.expect(moved_lines.next() == null);
+    combo.cap = .{ .x = p.ComboCap.reach * 100 + 1, .y = 0 };
+    moved.combos = &.{combo};
+    try std.testing.expectError(error.InvalidCombo, p.validate(moved, board));
+}
+
 test "Zig export spells bound timing fields as named variables" {
     const gpa = std.testing.allocator;
     var arena = std.heap.ArenaAllocator.init(gpa);

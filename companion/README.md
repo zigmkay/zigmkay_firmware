@@ -33,8 +33,11 @@ keyboard icon in the tray.
   modifiers, use layer holds and one-shots, and tell inherited keys apart from
   keys that do nothing. Media controls, mouse actions and companion signals are
   assignable too.
-- **Combos.** Pick the two keys of a combo on the PCB schematic and give the
-  combo its own action.
+- **Combos in the keymap.** Each combo is a keycap of its own, drawn on the
+  gap between its two trigger keys, with the same tap and hold halves as a
+  key. Click **+ Combo** and two keys to add one; drag a cap away to give it
+  room (leader lines keep it linked to its keys) and drop it back on the gap
+  to anchor it again. Positions are saved with the layout.
 - **Timing variables.** Every timing field (tapping term, autofire start and
   repeat, combo timeout) takes a number or a variable name, as in Onshape. New
   layouts start with `tapping_term`, `autofire_delay`, `autofire_repeat` and
@@ -86,11 +89,11 @@ keyboard icon in the tray.
 <table>
   <tr>
     <td width="50%"><img src="../assets/screenshots/my-keyboards.png" alt="My Keyboards: the Leonardo Keycaprio with three saved layouts and a New layout card"></td>
-    <td width="50%"><img src="../assets/screenshots/combos.png" alt="The Combos editor: 22 combos, a two-key picker on the PCB schematic and the combo's tap action"></td>
+    <td width="50%"><img src="../assets/screenshots/combos.png" alt="Combos in the keymap: combo keycaps on the gaps between their trigger keys, one dragged free with leader lines, and the tap editor of the selected combo"></td>
   </tr>
   <tr>
     <td align="center"><sub>Your keyboards and layouts</sub></td>
-    <td align="center"><sub>Combos on the PCB schematic</sub></td>
+    <td align="center"><sub>Combos in the keymap</sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="../assets/screenshots/tutor.png" alt="Adaptive typing tutor with key-confidence strip, 3-line text stage, and Tap/Hold split keyboard guidance"></td>

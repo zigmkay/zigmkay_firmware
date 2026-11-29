@@ -2,7 +2,8 @@
 //! the key, and the strip below the keyboard that explains the primary key.
 //! The upper half edits the tap, the lower half the hold or autofire; the key
 //! type follows from what is set. Every change applies at once and undo
-//! reverts it.
+//! reverts it. A selected combo's cap opens the same popovers on the combo's
+//! action; the keyboard then draws the combo's own strip.
 const std = @import("std");
 const dvui = @import("dvui");
 const desktop = @import("desktop-core");
@@ -36,6 +37,8 @@ pub const View = struct {
     /// Focuses the tapping term field the next time it is drawn (the Tutor's
     /// tapping term suggestion opens the key this way).
     focus_term: bool = false,
+    /// The keyboard's combo strip takes the place of the key strip.
+    combo_bar: bool = false,
 };
 
 pub const Frame = struct {
@@ -43,6 +46,8 @@ pub const Frame = struct {
     anchor: ?dvui.Rect.Physical,
     /// OS keyboard captions, to turn typed text into key usages.
     host: *const desktop.host_palette.Cache,
+    /// Legends of the edited combo's trigger keys, for the popover title.
+    combo_keys: ?[2][]const u8 = null,
 };
 
 /// Inner padding of number fields, so their digits fit a 34 high field.
@@ -61,6 +66,7 @@ const Context = struct {
     theme: ui.Theme,
     muted: ui.Theme,
     host: *const desktop.host_palette.Cache,
+    combo_keys: ?[2][]const u8 = null,
     intent: Intent = .none,
 
     /// Keeps the first intent requested during the frame.
@@ -117,10 +123,11 @@ pub fn draw(session: *editing.Session, model: *const desktop.model.Model, view: 
         .theme = theme,
         .muted = muted,
         .host = frame.host,
+        .combo_keys = frame.combo_keys,
     };
     if (view.open != null and view.layer != model.layer) close(view);
     const before = try dvui.currentWindow().arena().dupe(?p.Action, session.drafts);
-    try drawBar(&context);
+    if (!view.combo_bar or view.pending or view.close_requested) try drawBar(&context);
     if (view.pending or view.close_requested) {
         view.listening = false;
     } else if (view.open) |part| if (frame.anchor) |anchor| try drawPopover(&context, part, anchor);
@@ -337,7 +344,12 @@ fn header(self: *Context, part: Part, width: f32) bool {
     const count = self.selectedCount();
     const layer = self.model.document().layers[self.model.layer].name;
     var buffer: [192]u8 = undefined;
-    const subtitle = if (count > 1)
+    const subtitle = if (self.session.combo != null)
+        (if (self.combo_keys) |keys|
+            std.fmt.bufPrint(&buffer, "Combo {s} + {s} · {s}", .{ keys[0], keys[1], layer }) catch layer
+        else
+            std.fmt.bufPrint(&buffer, "Combo · {s}", .{layer}) catch layer)
+    else if (count > 1)
         std.fmt.bufPrint(&buffer, "{d} keys · {s}", .{ count, layer }) catch layer
     else
         std.fmt.bufPrint(&buffer, "{s} · {s}", .{ if (part == .tap) "When tapped" else "When held", layer }) catch layer;

@@ -8,7 +8,6 @@ const layers = @import("layer-ui");
 const keyboard = @import("keyboard-ui");
 const host = @import("host-palette-ui");
 const key_editor = @import("key-editor-ui");
-const combos = @import("combo-ui");
 const callbacks = @import("callback-ui");
 const paths = @import("paths-ui");
 const encoders = @import("encoder-ui");
@@ -39,8 +38,7 @@ pub const View = struct {
     keyboard: keyboard.View = .{},
     host: host.View = .{},
     key_editor: key_editor.View = .{},
-    modal: enum { none, combo, callback, paths, encoders } = .none,
-    combo: ?desktop.combo_editor.Session = null,
+    modal: enum { none, callback, paths, encoders } = .none,
     encoders: ?desktop.encoder_editor.Session = null,
     callback: callbacks.View = .{},
     paths: paths.View = .{},
@@ -81,7 +79,6 @@ const Requests = struct {
 };
 
 const Modal = union(enum) {
-    combo: combos.Result,
     callback: callbacks.Action,
     paths: paths.Action,
     encoders: encoders.Result,
@@ -120,10 +117,6 @@ pub fn draw(view: *View, owner: *dispatch.State, model: *desktop.model.Model, fr
     const requests = try drawPanels(view, owner, model, frame, theme, diagnostic, stale);
     const modal: ?Modal = switch (view.modal) {
         .none => null,
-        .combo => if (try combos.draw(&view.combo.?, model, theme, diagnostic, .{
-            .labels = frame.keyboard.labels,
-            .geometry = frame.keyboard.geometry,
-        })) |result| .{ .combo = result } else null,
         .callback => if (try callbacks.draw(&view.callback, model, theme, diagnostic)) |action| .{ .callback = action } else null,
         .paths => if (try paths.draw(&view.paths, model, frame.paths, theme, diagnostic)) |action| .{ .paths = action } else null,
         .encoders => if (try encoders.draw(&view.encoders.?, model, theme, diagnostic)) |result| .{ .encoders = result } else null,
@@ -169,6 +162,7 @@ fn drawPanels(
     dropStaleHostDrag(view, model, frame.host);
     view.keyboard.drag = view.host.drag;
     view.keyboard.open = if (view.modal == .none) view.key_editor.open else null;
+    view.keyboard.bar_free = owner.pending == null and owner.close_requested == null;
     if (try keyboard.draw(&view.keyboard, model, frame.keyboard, theme)) |action| switch (action) {
         .select => |selected| if (requests.request == null) {
             requests.request = dispatch.Request.fromKey(selected);
@@ -178,22 +172,31 @@ fn drawPanels(
             view.host.drag = null;
             requests.offer(dispatch.Request.fromChord(chord));
         },
-        .combo, .encoders => |captured| if (requests.request == null) {
+        .combo => |edit| if (requests.request == null) {
+            requests.request = try dispatch.Request.fromCombo(edit, model);
+            // A click on a cap's half opens that half's editor.
+            if (edit == .select) requests.opened = view.keyboard.clicked;
+        },
+        .encoders => |captured| if (requests.request == null) {
             var opened = dispatch.Request.fromKey(captured);
-            opened.intent = .{ .open = if (action == .combo) .combo else .encoders };
+            opened.intent = .{ .open = .encoders };
             requests.request = opened;
         },
     };
+    // Picking a combo's keys or moving it closes the half editor.
+    if (view.keyboard.combos.picking != null or view.keyboard.combos.drag != null) key_editor.close(&view.key_editor);
     if (try host.draw(&view.host, model, frame.host, theme, view.key_editor.open == .tap)) |action| requests.offer(dispatch.Request.fromChord(action));
     if (stale) {
         requests.recovery = try drawStaleRecovery(owner, model, theme);
     } else {
         view.key_editor.pending = owner.pending != null;
         view.key_editor.close_requested = owner.close_requested != null;
+        view.key_editor.combo_bar = view.keyboard.combo_bar;
         if (view.modal != .none) key_editor.close(&view.key_editor);
         requests.inspector = try key_editor.draw(&owner.inspector, model, &view.key_editor, theme, .{
             .anchor = view.keyboard.anchor,
             .host = frame.host,
+            .combo_keys = view.keyboard.combos.title,
         });
     }
     const practice_open = launcher(theme, .testing, .{
@@ -240,7 +243,8 @@ fn drawStaleRecovery(owner: *dispatch.State, model: *desktop.model.Model, theme:
         for (owner.inspector.selected, 0..) |selected, index| if (selected) {
             var summary: [1024]u8 = undefined;
             const action = desktop.labels.action(owner.inspector.drafts[index], &summary);
-            const line = try std.fmt.allocPrint(dvui.currentWindow().arena(), "{s}: {s}", .{ owner.inspector.key_storage[index], action });
+            const name = if (owner.inspector.combo != null) "Combo" else owner.inspector.key_storage[index];
+            const line = try std.fmt.allocPrint(dvui.currentWindow().arena(), "{s}: {s}", .{ name, action });
             ui.richLabel(line, theme.captionStyle(14, index), .{ .expand = .horizontal });
         };
     }
@@ -267,7 +271,6 @@ fn ensureIdle(owner: *const dispatch.State) !void {
 
 fn applyModal(view: *View, owner: *dispatch.State, model: *desktop.model.Model, modal: Modal, stale: bool) !Result {
     switch (modal) {
-        .combo => |result| try applySession(view, owner, model, stale, "combo", result),
         .encoders => |result| try applySession(view, owner, model, stale, "encoders", result),
         .callback => |action| {
             try callbacks.validate(action, view.callback, model);
@@ -320,10 +323,6 @@ fn forwardAction(view: *View, owner: *dispatch.State, stale: bool, action: anyty
 /// the application handles.
 fn openModal(view: *View, model: *desktop.model.Model, target: @FieldType(dispatch.Effect, "open")) !bool {
     switch (target) {
-        .combo => {
-            view.combo = try desktop.combo_editor.Session.init(model);
-            view.modal = .combo;
-        },
         .callback => view.modal = .callback,
         .paths => view.modal = .paths,
         .encoders => {
