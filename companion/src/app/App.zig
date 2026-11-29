@@ -332,7 +332,12 @@ fn initialModel(gpa: std.mem.Allocator, mode: cli.Mode) !desktop.model.Model {
     }
     var template = try project.profiles.create(gpa, .qwerty);
     defer template.deinit();
-    return desktop.model.Model.init(gpa, project.profiles.board, template.snapshot);
+    // Like a new layout, the built-in project starts with the base variables.
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    var snapshot = template.snapshot;
+    snapshot.document = try project.variables.withBase(arena.allocator(), snapshot.document);
+    return desktop.model.Model.init(gpa, project.profiles.board, snapshot);
 }
 
 /// Onboarding opens first, except in fixtures and in the tutor and companion
@@ -492,7 +497,7 @@ fn draw(app: *App, board: *const boards.OwnedBoard, now_us: u64) !Drawn {
     // DVUI rounds its render scale to hundredths. Keep the fitted editor and
     // tutor aligned with the exact pixel edge, including on Retina displays.
     if (app.window.data().rect.w > 0) app.window.natural_scale = app.window.rect_pixels.w / app.window.data().rect.w;
-    if (!app.fonts_installed and (app.frame_limit == null or app.mode.isTutorGallery() or app.mode.isStatus() or app.mode.isDrawers() or
+    if (!app.fonts_installed and (app.frame_limit == null or app.mode.isTutorGallery() or app.mode.isStatus() or app.mode.isDrawers() or app.mode.is(.variables) or
         app.mode.isOnboarding() or app.mode.is(.catalog) or app.mode.is(.linux_setup)))
     {
         try editor_fonts.install(app.gpa, app.io);

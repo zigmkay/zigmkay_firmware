@@ -22,6 +22,8 @@ pub const View = struct {
     clicked: ?Part = null,
     /// Screen rectangle of the primary key, where its editor is anchored.
     anchor: ?dvui.Rect.Physical = null,
+    /// Keys using this variable on the shown layer are outlined.
+    highlight: ?p.VariableId = null,
 };
 
 pub const Frame = struct {
@@ -84,7 +86,15 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
         view.drag = null;
         if (dvui.dragName("key_chord")) dvui.dragEnd();
     };
+    const outlined = try a.alloc(bool, doc.key_ids.len);
+    if (view.highlight) |id| p.variables.keysUsing(doc, model.layer, id, outlined) else @memset(outlined, false);
     for (plan) |item| try drawKey(view, model, frame, item, theme, &result);
+    for (plan) |item| if (item.placed.key_index < outlined.len and outlined[item.placed.key_index]) {
+        const r = ui.rect(item.placed.rect);
+        const corner = @max(4, r.w * 0.12) + 3;
+        const turn: ui.Turn = .{ .radians = item.placed.rotation, .pivot = r.center() };
+        ui.turnedBox(.{ .x = r.x - 3, .y = r.y - 3, .w = r.w + 6, .h = r.h + 6 }, turn, .round(corner), theme.accent.opacity(0), theme.accent, 2.5);
+    };
     // A board with encoder actions shows its encoder between the halves; a
     // click opens the encoder editor like the Encoders segment.
     if (doc.encoders.len != 0) if (desktop.physical_view.encoderSlot(frame.geometry, desktop.physical_view.fit(frame.geometry, area))) |slot| {

@@ -38,6 +38,7 @@ pub fn beforeFrame(app: *App) !void {
     // The native gallery draws each page twice in the dark, then twice in the light theme.
     if (app.mode.is(.native_onboarding)) app.view.toolbar.light = app.count % 4 >= 2;
     if (app.mode.isDrawers()) try showDrawer(app);
+    if (app.mode.is(.variables)) try showVariables(app);
     if (app.mode.isTutorGallery()) try showTutor(app);
 }
 
@@ -575,6 +576,79 @@ fn showDrawer(app: *App) !void {
     }
 }
 
+/// The variables gallery renders 7 scenes for 4 frames each:
+/// 0: Variables section with tapping_term selected and its keys outlined
+/// 1: Hold editor of a home-row key with its bound tapping term
+/// 2: Typing "fa" into the tapping term lists matching variables
+/// 3: An unknown name offers to create a variable with the previous value
+/// 4: Autofire bound to the base variables
+/// 5: A new combo with its timeout bound to combo_timeout
+/// 6: A layout without variables offers the base variables
+fn showVariables(app: *App) !void {
+    // Runs before the frame counter advances.
+    const scene = app.count / 4;
+    const step = app.count % 4;
+    const view = &app.view;
+    if (step != 0) return;
+    view.toolbar.light = false;
+    view.key_editor.open = null;
+    view.modal = .none;
+    view.combo = null;
+    app.window.focusWidget(null, null, null);
+    const doc = app.model.document();
+    if (scene == 0) {
+        // Two more variables for the suggestions.
+        for ([_]struct { []const u8, u16 }{ .{ "fast_hold", 120 }, .{ "fast_repeat", 30 } }) |entry| {
+            try desktop.variable_editor.dispatch(&app.model, try desktop.variable_editor.capture(&app.model, .add, 0, entry[0], entry[1]));
+        }
+        view.layers.variables.selected = (project.variables.findName(app.model.document(), "tapping_term") orelse return error.BaseVariablesMissing).id;
+        return;
+    }
+    view.layers.variables.selected = null;
+    const hold_key = for (doc.layers[0].actions, 0..) |slot, index| {
+        if (slot) |action| if (action == .tap_hold) break index;
+    } else return error.NoTapHoldKey;
+    switch (scene) {
+        1, 2, 3 => {
+            app.model.layer = 0;
+            app.model.select(hold_key, false);
+            view.key_editor.open = .hold;
+            view.key_editor.layer = 0;
+            if (scene != 1) view.key_editor.focus_term = true;
+        },
+        4 => {
+            const target = (hold_key + 2) % doc.key_ids.len;
+            app.model.layer = 0;
+            app.model.select(target, false);
+            const tap = desktop.inspector_session.tapPart(doc.layers[0].actions[target]);
+            const delay = project.variables.default(doc, .autofire_delay) orelse return error.BaseVariablesMissing;
+            const repeat = project.variables.default(doc, .autofire_repeat) orelse return error.BaseVariablesMissing;
+            try app.model.apply(.{ .tap_with_autofire = .{
+                .tap = if (desktop.inspector_session.tapEmpty(tap)) .{ .key_press = .{ .tap_keycode = 4 } } else tap,
+                .initial_delay = .{ .ms = delay.ms },
+                .initial_delay_variable = delay.variable,
+                .repeat_interval = .{ .ms = repeat.ms },
+                .repeat_interval_variable = repeat.variable,
+            } });
+            view.key_editor.open = .hold;
+            view.key_editor.layer = 0;
+        },
+        5 => {
+            view.combo = try desktop.combo_editor.Session.init(&app.model);
+            view.combo.?.new();
+            view.modal = .combo;
+        },
+        else => {
+            var template = try project.profiles.create(app.gpa, .qwerty);
+            defer template.deinit();
+            var replacement = try desktop.model.Model.init(app.gpa, project.profiles.board, template.snapshot);
+            std.mem.swap(desktop.model.Model, &app.model, &replacement);
+            replacement.deinit();
+            app.owner_generation += 1;
+        },
+    }
+}
+
 /// Shows each catalog board for four frames, the last two in the tutor.
 fn showCatalogEntry(app: *App) !void {
     const entries = desktop.onboarding.catalog.entries;
@@ -951,7 +1025,7 @@ fn fillStatusActivity(app: *App) void {
     log.count = 0;
     log.utc_offset_s = 0;
     const start: i64 = (19 * 3600 + 42 * 60 + 40) * 1000;
-    log.add(start, .info, "App started · Zigmkay 0.3.2 (a4e5f3e)", .{});
+    log.add(start, .info, "App started · Zigmkay 0.4.0 (a4e5f3e)", .{});
     log.add(start + 400, .info, "Cache cleanup: removed 1 old entry", .{});
     log.add(start + 3000, .warn, "Preparing build caches · keycaprio_qwerty_0_7 · 7 of 14 cores", .{});
     const scene = statusScene(app);
@@ -996,10 +1070,20 @@ pub fn injectEvents(app: *App) !void {
 
 /// Types the first reference codepoint as OS text after the pump.
 pub fn injectText(app: *App) !void {
+    if (app.mode.is(.variables)) return injectVariableText(app);
     if (!app.mode.is(.practice) or app.count != 2) return;
     var text: [4]u8 = undefined;
     const len = try std.unicode.utf8Encode(app.tutor.controller.session.reference[0], &text);
     _ = try app.window.addEventText(.{ .text = text[0..len] });
+}
+
+/// Types into the focused timing field of the variables gallery.
+fn injectVariableText(app: *App) !void {
+    const scene = (app.count - 1) / 4;
+    const step = (app.count - 1) % 4;
+    if (step == 1 and scene == 2) _ = try app.window.addEventText(.{ .text = "fa" });
+    if (step == 1 and scene == 3) _ = try app.window.addEventText(.{ .text = "gaming_term" });
+    if (step == 2 and scene == 3) _ = try app.window.addEventKey(.{ .code = .enter, .action = .down, .mod = .none });
 }
 
 /// Moves the pointer to a point of the design canvas and clicks there.
@@ -1045,8 +1129,28 @@ pub fn capture(app: *App) !void {
         try screenshot(app, path, error.DrawerScreenshotRead, error.DrawerScreenshotSave);
     }
     if (app.mode.isTutorGallery() and app.count % 2 == 0) try captureTutor(app);
+    if (app.mode.is(.variables) and app.count % 4 == 0) try captureVariables(app);
     if (app.mode.isOnboarding() or app.mode.is(.catalog)) try captureOnboarding(app);
     if (app.mode.is(.linux_setup)) try captureLinuxSetup(app);
+}
+
+fn captureVariables(app: *App) !void {
+    const scene = (app.count - 1) / 4;
+    const expected: []const u8 = switch (scene) {
+        0 => "variable.name",
+        1, 2 => "key.editor.tapping_term",
+        3 => "timing.create",
+        4 => "key.editor.repeat_interval",
+        5 => "combo.timeout",
+        else => "variable.add_base",
+    };
+    if (dvui.tagGet(expected) == null) {
+        std.log.err("Variables scene {d} lacks {s}", .{ scene, expected });
+        return error.VariablesSceneIncomplete;
+    }
+    app.window.endRendering(.{ .manage_backend = false });
+    const path = try std.fmt.allocPrintSentinel(app.window.arena(), ".zig-cache/editor-variables/{d}.bmp", .{scene}, 0);
+    try screenshot(app, path, error.VariablesScreenshotRead, error.VariablesScreenshotSave);
 }
 
 fn captureLinuxSetup(app: *App) !void {

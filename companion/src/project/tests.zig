@@ -325,6 +325,51 @@ test "Zig export is deterministic preserves compound fields and keeps metadata o
     try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
 }
 
+test "layouts without variables save without the fields variables added" {
+    const gpa = std.testing.allocator;
+    const plain = try p.serialize(gpa, fixture);
+    defer gpa.free(plain);
+    try std.testing.expect(std.mem.indexOf(u8, plain, "variable") == null);
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const doc = try p.variables.withBase(arena.allocator(), fixture);
+    const bound = try p.serialize(gpa, doc);
+    defer gpa.free(bound);
+    try std.testing.expect(std.mem.indexOf(u8, bound, ".tapping_term_variable = 1,") != null);
+    try std.testing.expect(std.mem.indexOf(u8, bound, "_variable = null") == null);
+    const parsed = try p.parse(gpa, bound, null);
+    defer p.deinit(gpa, parsed);
+    try std.testing.expectEqual(@as(usize, 4), parsed.variables.len);
+    try std.testing.expectEqualStrings("tapping_term", parsed.variables[0].name);
+    try p.validate(parsed, board);
+    const again = try p.serialize(gpa, parsed);
+    defer gpa.free(again);
+    try std.testing.expectEqualStrings(bound, again);
+}
+
+test "Zig export spells bound timing fields as named variables" {
+    const gpa = std.testing.allocator;
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const doc = try p.variables.withBase(arena.allocator(), fixture);
+    const source = try p.exporter.generate(gpa, .{ .document = doc, .sources = &.{} }, board);
+    defer gpa.free(source);
+    for ([_][]const u8{
+        "pub const vars = struct {",
+        "pub const tapping_term: core.TimeSpan = .{ .ms = 180 };",
+        ".tapping_term=vars.tapping_term",
+        ".initial_delay=vars.autofire_delay",
+        ".repeat_interval=vars.autofire_repeat",
+        ".timeout=vars.combo_timeout",
+    }) |literal| try std.testing.expect(std.mem.indexOf(u8, source, literal) != null);
+    try std.testing.expect(std.mem.indexOf(u8, source, ".tapping_term=.{.ms=180}") == null);
+    const terminated = try gpa.dupeSentinel(u8, source, 0);
+    defer gpa.free(terminated);
+    var ast = try std.zig.Ast.parse(gpa, terminated, .{ .mode = .zig });
+    defer ast.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 0), ast.errors.len);
+}
+
 test "typed adapters round trip every action and all simultaneous fields" {
     for (fixture.layers) |layer| for (layer.actions) |action| {
         if (action) |original| {

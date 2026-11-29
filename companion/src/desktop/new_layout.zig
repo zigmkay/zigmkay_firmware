@@ -136,14 +136,18 @@ pub fn prepare(gpa: std.mem.Allocator, io: std.Io, entry: *const catalog.Entry, 
         },
     }
     errdefer board.deinit();
+    // A new layout starts with the base timing variables; a copy keeps its own.
+    if (start != .duplicate) snapshot.document = try p.variables.withBase(a, snapshot.document);
     try p.snapshot.validate(snapshot, board.board);
+    // Allocate everything before the arena is copied into the result.
+    const keycaps = try captions(a, snapshot.document);
     return .{
         .arena = arena,
         .board = board,
         .snapshot = snapshot,
         .report = if (transferred) |value| value.report else null,
         .transferred = transferred,
-        .captions = try captions(a, snapshot.document),
+        .captions = keycaps,
     };
 }
 

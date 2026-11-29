@@ -2,6 +2,7 @@
 //! one validated immutable snapshot; refused edits leave history and dirty state intact.
 const std = @import("std");
 const p = @import("project");
+const assignment = @import("assignment.zig");
 
 pub const Model = struct {
     gpa: std.mem.Allocator,
@@ -156,6 +157,19 @@ pub const Model = struct {
         selected: []const bool,
         values: []const ?p.Action,
     ) !void {
+        return self.applyBatchWith(starting_id, layer_id, selected, values, null);
+    }
+
+    /// `applyBatch` that also replaces the layout's variables, so a variable
+    /// created from a field and the binding to it are one history entry.
+    pub fn applyBatchWith(
+        self: *Model,
+        starting_id: [32]u8,
+        layer_id: p.LayerId,
+        selected: []const bool,
+        values: []const ?p.Action,
+        variables: ?[]const p.Variable,
+    ) !void {
         const actual = try self.id();
         if (!std.mem.eql(u8, &actual, &starting_id)) return error.StaleSession;
         const doc = self.document();
@@ -176,6 +190,7 @@ pub const Model = struct {
         };
         layers[layer_index].actions = actions;
         snapshot.document.layers = layers;
+        if (variables) |list| snapshot.document.variables = list;
         try self.commit(snapshot);
     }
 
@@ -186,7 +201,7 @@ pub const Model = struct {
 
     pub fn assignChord(
         self: *Model,
-        chord: @import("assignment.zig").Chord,
+        chord: assignment.Chord,
         held: bool,
         target: ?usize,
     ) !void {
@@ -198,6 +213,8 @@ pub const Model = struct {
         var arena: std.heap.ArenaAllocator = .init(self.gpa);
         defer arena.deinit();
         var snapshot = self.current.snapshot;
+        // A key that gains its second role binds the layout's tapping term, as in the inspector.
+        const term = p.variables.default(self.document(), .tapping_term) orelse p.Timing{ .ms = 180 };
         const layers = try arena.allocator().dupe(p.Layer, self.document().layers);
         const actions = try arena.allocator().dupe(?p.Action, layers[self.layer].actions);
         for (actions, 0..) |*entry, index| {
@@ -208,7 +225,7 @@ pub const Model = struct {
                 layer_index -= 1;
                 resolved = layers[layer_index].actions[index];
             }
-            entry.* = if (held) try @import("assignment.zig").hold(resolved, chord) else @import("assignment.zig").tap(resolved, chord);
+            entry.* = if (held) try assignment.hold(resolved, chord, term) else assignment.tap(resolved, chord, term);
         }
         layers[self.layer].actions = actions;
         snapshot.document.layers = layers;
@@ -217,7 +234,10 @@ pub const Model = struct {
     }
 
     pub fn paste(self: *Model) !void {
-        if (self.clipboard_set) try self.apply(self.clipboard);
+        if (!self.clipboard_set) return;
+        // The copied key's variables may have changed or gone since.
+        const value = if (self.clipboard) |copied| p.variables.rebind(self.document(), copied) else null;
+        try self.apply(value);
     }
 
     pub fn rename(self: *Model, name: []const u8) !void {
@@ -291,6 +311,14 @@ pub const Model = struct {
     pub fn setCombos(self: *Model, combos: []const p.Combo) !void {
         var snapshot = self.current.snapshot;
         snapshot.document.combos = combos;
+        try self.commit(snapshot);
+    }
+
+    /// Commits a document derived from the current one, as one undoable
+    /// edit; variable edits rewrite fields across layers and combos at once.
+    pub fn setDocument(self: *Model, doc: p.Document) !void {
+        var snapshot = self.current.snapshot;
+        snapshot.document = doc;
         try self.commit(snapshot);
     }
 

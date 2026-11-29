@@ -442,15 +442,17 @@ fn initGui(b: *std.Build, cfg: Config, deps: Deps, core: Core, host: Host, dvui_
         .{ .name = "physical-ui", .module = physical_ui },
         .{ .name = "layout-model", .module = host.layout },
     });
-    const action_form_ui = desktopModule(b, cfg, "action_form_ui.zig", &.{
+    const timing_field_ui = desktopModule(b, cfg, "timing_field_ui.zig", &(editor ++ [_]Import{.{ .name = "project", .module = host.project }}));
+    const timing = [_]Import{.{ .name = "timing-field-ui", .module = timing_field_ui }};
+    const action_form_ui = desktopModule(b, cfg, "action_form_ui.zig", &(timing ++ [_]Import{
         .{ .name = "desktop-core", .module = dc },
         .{ .name = "dvui", .module = dvui },
         .{ .name = "editor-ui", .module = ui },
         .{ .name = "project", .module = host.project },
         .{ .name = "layout-model", .module = host.layout },
-    });
+    }));
     const with_form = editor ++ [_]Import{.{ .name = "action-form-ui", .module = action_form_ui }};
-    const combo_ui = desktopModule(b, cfg, "combo_ui.zig", &(with_form ++ [_]Import{.{ .name = "project", .module = host.project }}));
+    const combo_ui = desktopModule(b, cfg, "combo_ui.zig", &(with_form ++ timing ++ [_]Import{.{ .name = "project", .module = host.project }}));
     const encoder_ui = desktopModule(b, cfg, "encoder_ui.zig", &with_form);
     const callback_ui = desktopModule(b, cfg, "callback_ui.zig", &editor);
     const layer_ui = desktopModule(b, cfg, "layer_ui.zig", &(editor ++ [_]Import{.{ .name = "project", .module = host.project }}));
@@ -460,7 +462,7 @@ fn initGui(b: *std.Build, cfg: Config, deps: Deps, core: Core, host: Host, dvui_
         .{ .name = "layout-model", .module = host.layout },
         .{ .name = "project", .module = host.project },
     }));
-    const key_editor_ui = desktopModule(b, cfg, "key_editor_ui.zig", &(editor ++ [_]Import{
+    const key_editor_ui = desktopModule(b, cfg, "key_editor_ui.zig", &(editor ++ timing ++ [_]Import{
         .{ .name = "project", .module = host.project },
         .{ .name = "keyboard-ui", .module = keyboard_ui },
         .{ .name = "zkeymap", .module = host.keymap },

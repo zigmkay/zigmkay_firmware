@@ -27,10 +27,28 @@ pub const Operation = union(enum) {
     inherit,
     replace: ?p.Action,
     mode: Mode,
-    tapping_term: u16,
+    tapping_term: p.Timing,
     retro_tapping: bool,
-    initial_delay: u16,
-    repeat_interval: u16,
+    initial_delay: p.Timing,
+    repeat_interval: p.Timing,
+};
+
+/// The timings new tap-holds and autofires start with: the layout's base
+/// variables where it has them, otherwise fixed numbers.
+pub const Defaults = struct {
+    tapping_term: p.Timing = .{ .ms = 180 },
+    initial_delay: p.Timing = .{ .ms = 180 },
+    repeat_interval: p.Timing = .{ .ms = 50 },
+
+    pub fn of(doc: p.Document) Defaults {
+        const v = p.variables;
+        const fallback: Defaults = .{};
+        return .{
+            .tapping_term = v.default(doc, .tapping_term) orelse fallback.tapping_term,
+            .initial_delay = v.default(doc, .autofire_delay) orelse fallback.initial_delay,
+            .repeat_interval = v.default(doc, .autofire_repeat) orelse fallback.repeat_interval,
+        };
+    }
 };
 
 pub fn tapPart(action: ?p.Action) p.Tap {
@@ -68,10 +86,6 @@ fn equal(a: ?p.Action, b: ?p.Action) bool {
 
 const TapHold = @FieldType(p.Action, "tap_hold");
 const Autofire = @FieldType(p.Action, "tap_with_autofire");
-const TimeSpan = @FieldType(TapHold, "tapping_term");
-const default_tapping_term: TimeSpan = .{ .ms = 180 };
-const default_initial_delay: TimeSpan = .{ .ms = 180 };
-const default_repeat_interval: TimeSpan = .{ .ms = 50 };
 
 fn asTapHold(action: ?p.Action) ?TapHold {
     const value = action orelse return null;
@@ -84,43 +98,51 @@ fn asAutofire(action: ?p.Action) ?Autofire {
 }
 
 /// Builds the action for the edited parts, keeping the timing of `original`.
-fn compose(original: ?p.Action, tap: p.Tap, hold: p.Hold) p.Action {
+fn compose(original: ?p.Action, tap: p.Tap, hold: p.Hold, defaults: Defaults) p.Action {
     if (tapEmpty(tap)) return if (holdEmpty(hold)) .none else .{ .hold_only = hold };
     if (holdEmpty(hold)) {
         if (asAutofire(original)) |autofire| {
-            return .{ .tap_with_autofire = .{
-                .tap = tap,
-                .initial_delay = autofire.initial_delay,
-                .repeat_interval = autofire.repeat_interval,
-            } };
+            var kept = autofire;
+            kept.tap = tap;
+            return .{ .tap_with_autofire = kept };
         }
         return .{ .tap_only = tap };
     }
-    return .{ .tap_hold = tapHold(original, tap, hold) };
+    return .{ .tap_hold = tapHold(original, tap, hold, defaults) };
 }
 
-fn tapHold(original: ?p.Action, tap: p.Tap, hold: p.Hold) TapHold {
-    const previous = asTapHold(original);
+fn tapHold(original: ?p.Action, tap: p.Tap, hold: p.Hold, defaults: Defaults) TapHold {
+    if (asTapHold(original)) |previous| {
+        var kept = previous;
+        kept.tap = tap;
+        kept.hold = hold;
+        return kept;
+    }
     return .{
         .tap = tap,
         .hold = hold,
-        .tapping_term = if (previous) |value| value.tapping_term else default_tapping_term,
-        .retro_tapping = if (previous) |value| value.retro_tapping else false,
+        .tapping_term = .{ .ms = defaults.tapping_term.ms },
+        .tapping_term_variable = defaults.tapping_term.variable,
     };
 }
 
 /// Converts `old` to the requested mode, keeping its parts and timing.
-fn withMode(old: ?p.Action, mode: Mode) p.Action {
+fn withMode(old: ?p.Action, mode: Mode, defaults: Defaults) p.Action {
     const tap = tapPart(old);
-    const previous = asAutofire(old);
     return switch (mode) {
         .tap => .{ .tap_only = tap },
         .hold => .{ .hold_only = holdPart(old) },
-        .tap_hold => .{ .tap_hold = tapHold(old, tap, holdPart(old)) },
-        .repeat => .{ .tap_with_autofire = .{
+        .tap_hold => .{ .tap_hold = tapHold(old, tap, holdPart(old), defaults) },
+        .repeat => .{ .tap_with_autofire = if (asAutofire(old)) |previous| blk: {
+            var kept = previous;
+            kept.tap = tap;
+            break :blk kept;
+        } else .{
             .tap = tap,
-            .initial_delay = if (previous) |value| value.initial_delay else default_initial_delay,
-            .repeat_interval = if (previous) |value| value.repeat_interval else default_repeat_interval,
+            .initial_delay = .{ .ms = defaults.initial_delay.ms },
+            .initial_delay_variable = defaults.initial_delay.variable,
+            .repeat_interval = .{ .ms = defaults.repeat_interval.ms },
+            .repeat_interval_variable = defaults.repeat_interval.variable,
         } },
     };
 }
@@ -130,16 +152,19 @@ fn withTiming(action: p.Action, op: Operation) p.Action {
     var result = action;
     switch (op) {
         .tapping_term => |v| if (result == .tap_hold) {
-            result.tap_hold.tapping_term = .{ .ms = v };
+            result.tap_hold.tapping_term = .{ .ms = v.ms };
+            result.tap_hold.tapping_term_variable = v.variable;
         },
         .retro_tapping => |v| if (result == .tap_hold) {
             result.tap_hold.retro_tapping = v;
         },
         .initial_delay => |v| if (result == .tap_with_autofire) {
-            result.tap_with_autofire.initial_delay = .{ .ms = v };
+            result.tap_with_autofire.initial_delay = .{ .ms = v.ms };
+            result.tap_with_autofire.initial_delay_variable = v.variable;
         },
         .repeat_interval => |v| if (result == .tap_with_autofire) {
-            result.tap_with_autofire.repeat_interval = .{ .ms = v };
+            result.tap_with_autofire.repeat_interval = .{ .ms = v.ms };
+            result.tap_with_autofire.repeat_interval_variable = v.variable;
         },
         else => unreachable,
     }
@@ -212,6 +237,11 @@ pub const Session = struct {
     key_lengths: []usize,
     // Key IDs are copied into bounded storage so document replacement cannot dangle them.
     key_storage: [][]u8,
+    defaults: Defaults,
+    /// The layout's variables when the session began, plus one variable
+    /// created from a timing field and not yet applied. Owned by the arena.
+    variables: []p.Variable,
+    created: bool = false,
 
     pub fn init(model: *const Model) !Session {
         var result: Session = undefined;
@@ -232,6 +262,8 @@ pub const Session = struct {
         result.key_lengths = try a.alloc(usize, count);
         result.key_storage = try a.alloc([]u8, count);
         result.starting_id = try model.id();
+        result.created = false;
+        try result.loadVariables(model.document());
         result.layer_id = model.document().layers[model.layer].id;
         result.layer_index = model.layer;
         result.selected = try a.dupe(bool, model.selected);
@@ -276,7 +308,44 @@ pub const Session = struct {
         return false;
     }
 
+    /// Copies the layout's variables with room for one created from a field.
+    fn loadVariables(self: *Session, doc: p.Document) !void {
+        const a = self.arena.allocator();
+        const list = try a.alloc(p.Variable, doc.variables.len + 1);
+        for (doc.variables, list[0..doc.variables.len]) |variable, *copy| {
+            copy.* = variable;
+            copy.name = try a.dupe(u8, variable.name);
+        }
+        self.variables = list[0..doc.variables.len];
+        self.created = false;
+        self.defaults = .of(doc);
+    }
+
+    /// Variables with the one created from a field, while it is unapplied.
+    fn variablesWithCreated(self: *const Session) ?[]const p.Variable {
+        return if (self.created) self.variables.ptr[0 .. self.variables.len + 1] else null;
+    }
+
+    /// Creates a variable from a timing field. It reaches the document
+    /// together with the edit that binds a field to it, as one history entry.
+    /// Returns the binding.
+    pub fn createVariable(self: *Session, name: []const u8, ms: u16) !p.Timing {
+        if (self.created) return error.VariableAlreadyCreated;
+        if (!p.variables.nameValid(name) or ms == 0) return error.InvalidVariable;
+        if (self.variables.len >= p.Limits.variables) return error.TooManyVariables;
+        var highest: p.VariableId = 0;
+        for (self.variables) |variable| {
+            if (std.mem.eql(u8, variable.name, name)) return error.DuplicateVariable;
+            highest = @max(highest, variable.id);
+        }
+        const id = highest +| 1;
+        self.variables.ptr[self.variables.len] = .{ .id = id, .name = try self.arena.allocator().dupe(u8, name), .ms = ms };
+        self.created = true;
+        return .{ .ms = ms, .variable = id };
+    }
+
     pub fn cancel(self: *Session) void {
+        self.created = false;
         @memcpy(self.drafts, self.originals);
         for (self.originals, 0..) |original, i| {
             self.resolved[i] = original orelse self.lower_resolved[i];
@@ -317,10 +386,13 @@ pub const Session = struct {
         layers[self.layer_index].actions = actions[0..action_count];
         var snapshot = model.current.snapshot;
         snapshot.document.layers = layers[0..count];
+        const created = self.variablesWithCreated();
+        if (created) |list| snapshot.document.variables = list;
         const next_id = try p.snapshot.projectDigest(model.gpa, snapshot, model.board);
-        try model.applyBatch(self.starting_id, self.layer_id, self.selected, self.drafts);
+        try model.applyBatchWith(self.starting_id, self.layer_id, self.selected, self.drafts, created);
         self.starting_id = next_id;
         @memcpy(self.originals, model.document().layers[self.layer_index].actions);
+        if (created != null) try self.loadVariables(model.document());
         self.cancel();
         return true;
     }
@@ -333,6 +405,7 @@ pub const Session = struct {
         layers[self.layer_index].actions = self.drafts;
         var snapshot = model.current.snapshot;
         snapshot.document.layers = layers[0..count];
+        if (self.variablesWithCreated()) |list| snapshot.document.variables = list;
         try p.snapshot.validate(snapshot, model.board);
     }
 
@@ -352,7 +425,7 @@ pub const Session = struct {
                 self.source_layers[i] = self.lower_sources[i];
             },
             .replace => |action| self.drafts[i] = action,
-            .mode => |mode| self.drafts[i] = withMode(old, mode),
+            .mode => |mode| self.drafts[i] = withMode(old, mode, self.defaults),
             .tapping_term, .retro_tapping, .initial_delay, .repeat_interval => {
                 if (old) |action| self.drafts[i] = withTiming(action, op);
             },
@@ -360,7 +433,7 @@ pub const Session = struct {
                 var tap = tapPart(old);
                 var hold = holdPart(old);
                 editParts(&tap, &hold, op);
-                self.drafts[i] = compose(old, tap, hold);
+                self.drafts[i] = compose(old, tap, hold, self.defaults);
             },
         }
     }
@@ -405,7 +478,7 @@ pub const Session = struct {
                     t.one_shot = if (holdEmpty(shot)) null else shot;
                 },
             }
-            self.drafts[i] = compose(old, t, h);
+            self.drafts[i] = compose(old, t, h, self.defaults);
         }
     }
 };
@@ -549,7 +622,7 @@ test "repeat conversions preserve tap fields and save reopen export identity" {
         @as(u8, 252),
         session.first().?.tap_with_autofire.tap.key_press.?.tap_keycode,
     );
-    session.mutate(.{ .repeat_interval = 75 });
+    session.mutate(.{ .repeat_interval = .{ .ms = 75 } });
     try std.testing.expect(try session.apply(&model));
     var temporary = std.testing.tmpDir(.{});
     defer temporary.cleanup();
@@ -648,4 +721,48 @@ test "inspector owns variable board keys and preserves independent chords" {
     session.mutate(.{ .tap_usage = 5 });
     try t.expectError(error.StaleSession, session.apply(&model));
     try t.expectEqualStrings("left", session.key_storage[0]);
+}
+
+test "new timings bind to base variables and a variable created from a field applies with its binding" {
+    const t = std.testing;
+    var model = try fixtureModel();
+    defer model.deinit();
+    try model.apply(.{ .tap_only = .{ .key_press = .{ .tap_keycode = 4 } } });
+    {
+        var arena = std.heap.ArenaAllocator.init(t.allocator);
+        defer arena.deinit();
+        try model.setDocument(try p.variables.withBase(arena.allocator(), model.document()));
+    }
+    const term = p.variables.findName(model.document(), "tapping_term").?;
+    var session = try Session.init(&model);
+    defer session.deinit();
+    session.mutate(.{ .hold_layer = 2 });
+    try t.expectEqual(@as(?p.VariableId, term.id), session.first().?.tap_hold.tapping_term_variable);
+    try t.expectEqual(term.ms, session.first().?.tap_hold.tapping_term.ms);
+    try t.expect(try session.apply(&model));
+    // Typing a number replaces the binding.
+    session.mutate(.{ .tapping_term = .{ .ms = 150 } });
+    try t.expectEqual(@as(?p.VariableId, null), session.first().?.tap_hold.tapping_term_variable);
+    session.cancel();
+    const undo_count = model.undo_stack.items.len;
+    const binding = try session.createVariable("gaming_term", 250);
+    try t.expectError(error.VariableAlreadyCreated, session.createVariable("other", 1));
+    session.mutate(.{ .tapping_term = binding });
+    try session.validate(&model);
+    try t.expect(try session.apply(&model));
+    try t.expectEqual(undo_count + 1, model.undo_stack.items.len);
+    const created = p.variables.findName(model.document(), "gaming_term").?;
+    try t.expectEqual(binding.variable, created.id);
+    try t.expectEqual(@as(?p.VariableId, created.id), model.action().?.tap_hold.tapping_term_variable);
+    try t.expectEqual(@as(u16, 250), model.action().?.tap_hold.tapping_term.ms);
+    // The applied session knows the new variable, so another one gets a new id.
+    const second = try session.createVariable("slow_term", 400);
+    try t.expect(second.variable.? != created.id);
+    try t.expectError(error.DuplicateVariable, blk: {
+        session.cancel();
+        break :blk session.createVariable("gaming_term", 1);
+    });
+    session.cancel();
+    try model.undo();
+    try t.expect(p.variables.findName(model.document(), "gaming_term") == null);
 }

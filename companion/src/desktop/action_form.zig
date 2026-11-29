@@ -10,6 +10,10 @@ pub const Draft = struct {
     retro: bool = false,
     initial: u16 = 300,
     repeat: u16 = 50,
+    /// The variables the timings are bound to, if any.
+    term_variable: ?p.VariableId = null,
+    initial_variable: ?p.VariableId = null,
+    repeat_variable: ?p.VariableId = null,
 
     pub fn validate(self: Draft) !void {
         if (self.mode > 5) return error.InvalidActionFormMode;
@@ -27,12 +31,15 @@ pub const Draft = struct {
                 .hold = th.hold,
                 .term = th.tapping_term.ms,
                 .retro = th.retro_tapping,
+                .term_variable = th.tapping_term_variable,
             },
             .tap_with_autofire => |af| .{
                 .mode = 5,
                 .tap = af.tap,
                 .initial = af.initial_delay.ms,
                 .repeat = af.repeat_interval.ms,
+                .initial_variable = af.initial_delay_variable,
+                .repeat_variable = af.repeat_interval_variable,
             },
         };
     }
@@ -48,14 +55,36 @@ pub const Draft = struct {
                 .hold = self.hold,
                 .tapping_term = .{ .ms = self.term },
                 .retro_tapping = self.retro,
+                .tapping_term_variable = self.term_variable,
             } },
             5 => .{ .tap_with_autofire = .{
                 .tap = self.tap,
                 .initial_delay = .{ .ms = self.initial },
                 .repeat_interval = .{ .ms = self.repeat },
+                .initial_delay_variable = self.initial_variable,
+                .repeat_interval_variable = self.repeat_variable,
             } },
             else => unreachable,
         };
+    }
+
+    /// Gives the timings the current mode does not use the layout's base
+    /// variables, so switching to tap–hold or autofire starts bound to them.
+    pub fn bindUnused(self: *Draft, doc: p.Document) void {
+        if (self.mode != 4) if (p.variables.default(doc, .tapping_term)) |value| {
+            self.term = value.ms;
+            self.term_variable = value.variable;
+        };
+        if (self.mode != 5) {
+            if (p.variables.default(doc, .autofire_delay)) |value| {
+                self.initial = value.ms;
+                self.initial_variable = value.variable;
+            }
+            if (p.variables.default(doc, .autofire_repeat)) |value| {
+                self.repeat = value.ms;
+                self.repeat_variable = value.variable;
+            }
+        }
     }
 
     pub fn homeRowMod(self: *Draft, bits: u8) void {

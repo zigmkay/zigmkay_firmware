@@ -6,6 +6,7 @@ const dvui = @import("dvui");
 const desktop = @import("desktop-core");
 const ui = @import("editor-ui");
 const forms = @import("action-form-ui");
+const timing_field = @import("timing-field-ui");
 const p = @import("project");
 const labels = desktop.labels;
 
@@ -68,7 +69,15 @@ pub fn draw(
             .background = false,
         });
         defer body.deinit();
-        try forms.draw(&session.draft, doc, theme, .{ .inherit = false });
+        var list: [p.Limits.variables + desktop.combo_editor.max_created]p.Variable = undefined;
+        var created: ?timing_field.NewVariable = null;
+        try forms.draw(&session.draft, doc, theme, .{
+            .inherit = false,
+            .variables = session.variables(doc, &list),
+            .next_variable = session.nextVariable(doc),
+            .created = &created,
+        });
+        if (created) |value| _ = try session.createVariable(doc, value.nameSlice(), value.ms);
     }
     try drawFooter(session, doc, theme, diagnostic, &result);
     return result;
@@ -482,13 +491,24 @@ fn drawLayerAndTimeout(session: *desktop.combo_editor.Session, doc: p.Document, 
 
     const timeout_x = right_x + 352 + 24;
     ui.label(muted, "Timeout", .{ .x = timeout_x, .y = 388, .w = 200, .h = 18 }, 12);
-    var field = ui.options(theme, .{ .x = timeout_x, .y = 410, .w = 110, .h = 38 }, 14);
-    field.tag = "combo.timeout";
-    field.corners = .all(8);
-    field.border = .all(1);
-    field.background = true;
-    _ = dvui.textEntryNumber(@src(), u16, .{ .value = &session.timeout }, field);
-    ui.label(muted, "ms", .{ .x = timeout_x + 120, .y = 420, .w = 40, .h = 18 }, 13);
+    var list: [p.Limits.variables + desktop.combo_editor.max_created]p.Variable = undefined;
+    const edit = timing_field.draw(theme, .{
+        .tag = "combo.timeout",
+        .rect = .{ .x = timeout_x, .y = 410, .w = right_x + right_w - timeout_x, .h = 38 },
+        .value = .{ .ms = session.timeout, .variable = session.timeout_variable },
+        .variables = session.variables(doc, &list),
+    }) orelse return;
+    switch (edit) {
+        .set => |binding| {
+            session.timeout = binding.ms;
+            session.timeout_variable = binding.variable;
+        },
+        .create => |created| {
+            const binding = session.createVariable(doc, created.nameSlice(), created.ms) catch return;
+            session.timeout = binding.ms;
+            session.timeout_variable = binding.variable;
+        },
+    }
 }
 
 fn drawFooter(session: *desktop.combo_editor.Session, doc: p.Document, theme: ui.Theme, diagnostic: []const u8, result: *?Result) !void {

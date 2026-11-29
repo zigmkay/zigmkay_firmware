@@ -7,6 +7,7 @@ pub const exporter = @import("export.zig");
 pub const export_inventory = @import("export_inventory.zig");
 pub const adapter = @import("adapter.zig");
 pub const profiles = @import("profiles.zig");
+pub const variables = @import("variables.zig");
 pub const sources = @import("sources.zig");
 pub const assessment = @import("assessment.zig");
 pub const owned_zon = @import("owned-zon");
@@ -22,9 +23,20 @@ pub const Limits = struct {
     pub const layers = 15;
     pub const name_bytes = 128;
     pub const path_bytes = 240;
+    pub const variables = 64;
+    pub const variable_name_bytes = 32;
 };
 
 pub const LayerId = u32;
+/// Stable identity of a timing variable; fields bound to it store this id.
+pub const VariableId = u16;
+
+/// A named timing value in milliseconds. Every field bound to it keeps a copy
+/// of `ms`, so lowering never resolves names; see `variables.zig`.
+pub const Variable = struct { id: VariableId, name: []const u8, ms: u16 };
+
+/// A timing field's value: a plain number, or the number of a bound variable.
+pub const Timing = struct { ms: u16, variable: ?VariableId = null };
 
 pub const Hold = struct {
     hold_modifiers: model.Modifiers = .{},
@@ -44,8 +56,20 @@ pub const Action = union(enum) {
     none,
     tap_only: Tap,
     hold_only: Hold,
-    tap_hold: struct { tap: Tap, hold: Hold, tapping_term: model.TimeSpan, retro_tapping: bool = false },
-    tap_with_autofire: struct { tap: Tap, initial_delay: model.TimeSpan, repeat_interval: model.TimeSpan },
+    tap_hold: struct {
+        tap: Tap,
+        hold: Hold,
+        tapping_term: model.TimeSpan,
+        retro_tapping: bool = false,
+        tapping_term_variable: ?VariableId = null,
+    },
+    tap_with_autofire: struct {
+        tap: Tap,
+        initial_delay: model.TimeSpan,
+        repeat_interval: model.TimeSpan,
+        initial_delay_variable: ?VariableId = null,
+        repeat_interval_variable: ?VariableId = null,
+    },
 };
 
 pub const Layer = struct { id: LayerId, name: []const u8, actions: []const ?Action };
@@ -55,6 +79,7 @@ pub const Combo = struct {
     layer_id: LayerId,
     timeout: model.TimeSpan,
     action: Action,
+    timeout_variable: ?VariableId = null,
 };
 
 pub const Source = struct { path: []const u8, digest: [32]u8 };
@@ -82,6 +107,7 @@ pub const Document = struct {
     combos: []const Combo = &.{},
     encoders: []const Tap = &.{},
     callbacks: []const Callback = &.{},
+    variables: []const Variable = &.{},
 };
 
 /// Board-owned facts supplied by the catalog, never accepted from an editable document.
@@ -111,6 +137,7 @@ pub const ValidationError = error{
     DuplicateSource,
     LayerReferenced,
     CallbackIndexLocked,
+    InvalidVariable,
 };
 
 /// Owns the terminated source as long as parser diagnostics borrow it.
@@ -158,10 +185,36 @@ pub fn deinit(gpa: std.mem.Allocator, doc: Document) void {
 
 pub fn serialize(gpa: std.mem.Allocator, doc: Document) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(gpa);
-    errdefer out.deinit();
+    defer out.deinit();
     try std.zon.stringify.serializeMaxDepth(doc, .{}, &out.writer, 32);
-    if (out.written().len > Limits.document_bytes) return error.DocumentTooLarge;
-    return out.toOwnedSlice();
+    var compact: std.Io.Writer.Allocating = .init(gpa);
+    errdefer compact.deinit();
+    var lines = std.mem.splitScalar(u8, out.written(), '\n');
+    var first = true;
+    while (lines.next()) |line| {
+        if (unsetLater(line)) continue;
+        if (!first) try compact.writer.writeByte('\n');
+        try compact.writer.writeAll(line);
+        first = false;
+    }
+    if (compact.written().len > Limits.document_bytes) return error.DocumentTooLarge;
+    return compact.toOwnedSlice();
+}
+
+/// Fields added after the first release, on their own line while unset. They
+/// are left out, so a layout without variables is saved byte for byte as
+/// before: older companions still open it and its digest does not change.
+fn unsetLater(line: []const u8) bool {
+    const unset = [_][]const u8{
+        ".tapping_term_variable = null,",
+        ".initial_delay_variable = null,",
+        ".repeat_interval_variable = null,",
+        ".timeout_variable = null,",
+        ".variables = .{},",
+    };
+    const trimmed = std.mem.trim(u8, line, " ");
+    for (unset) |text| if (std.mem.eql(u8, trimmed, text)) return true;
+    return false;
 }
 
 fn nameValid(name: []const u8) bool {
@@ -224,6 +277,7 @@ pub fn lowerAction(doc: Document, value: Action) ValidationError!model.KeyDef {
         .hold_only => |hold| .{ .hold_only = try lowerHold(doc, hold) },
         .tap_hold => |th| blk: {
             if (th.tapping_term.ms == 0) return error.InvalidTiming;
+            try variables.checkBinding(doc, th.tapping_term_variable, th.tapping_term.ms);
             break :blk .{ .tap_hold = .{
                 .tap = try lowerTap(doc, th.tap),
                 .hold = try lowerHold(doc, th.hold),
@@ -233,6 +287,8 @@ pub fn lowerAction(doc: Document, value: Action) ValidationError!model.KeyDef {
         },
         .tap_with_autofire => |fire| blk: {
             if (fire.repeat_interval.ms == 0) return error.InvalidTiming;
+            try variables.checkBinding(doc, fire.initial_delay_variable, fire.initial_delay.ms);
+            try variables.checkBinding(doc, fire.repeat_interval_variable, fire.repeat_interval.ms);
             break :blk .{ .tap_with_autofire = .{
                 .tap = try lowerTap(doc, fire.tap),
                 .initial_delay = fire.initial_delay,
@@ -318,6 +374,7 @@ pub fn validate(doc: Document, board: Board) !void {
         if (layer.actions.len != doc.key_ids.len) return error.InvalidDimensions;
         for (doc.layers[0..index]) |earlier| if (earlier.id == layer.id) return error.DuplicateLayer;
     }
+    try variables.validate(doc);
     for (doc.layers) |layer| for (layer.actions) |action| if (action) |value| {
         _ = try lowerAction(doc, value);
     };
@@ -326,6 +383,7 @@ pub fn validate(doc: Document, board: Board) !void {
         const first = try keyIndex(doc, combo.key_ids[0]);
         const second = try keyIndex(doc, combo.key_ids[1]);
         if (first == second or combo.timeout.ms == 0) return error.InvalidCombo;
+        try variables.checkBinding(doc, combo.timeout_variable, combo.timeout.ms);
         _ = try layerIndex(doc, combo.layer_id);
         _ = try lowerAction(doc, combo.action);
         for (doc.combos[0..index]) |earlier| {
@@ -384,4 +442,5 @@ test {
     _ = profiles;
     _ = sources;
     _ = assessment;
+    _ = variables;
 }

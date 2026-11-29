@@ -161,7 +161,11 @@ fn drawPanels(
     var toolbar_frame = frame.toolbar;
     toolbar_frame.diagnostic = diagnostic;
     requests.request = try toolbar.draw(&view.toolbar, model, toolbar_frame);
-    if (try layers.draw(&view.layers, model, theme)) |action| requests.offer(dispatch.Request.fromLayer(action, model));
+    if (try layers.draw(&view.layers, model, theme)) |result| requests.offer(switch (result) {
+        .layer => |action| dispatch.Request.fromLayer(action, model),
+        .variable => |action| dispatch.Request.fromVariable(action, model),
+    });
+    view.keyboard.highlight = view.layers.highlight();
     dropStaleHostDrag(view, model, frame.host);
     view.keyboard.drag = view.host.drag;
     view.keyboard.open = if (view.modal == .none) view.key_editor.open else null;

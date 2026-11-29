@@ -28,12 +28,13 @@ pub fn generate(gpa: std.mem.Allocator, snapshot: p.snapshot.Snapshot, board: p.
     );
     try writer.writeAll("pub const sides: [key_count]core.Side = ");
     try value(writer, board.sides);
-    try writer.writeAll(";\npub const keymap = [_][key_count]?core.KeyDef{\n");
+    try writer.writeAll(";\n");
+    try variables(writer, doc);
+    try writer.writeAll("pub const keymap = [_][key_count]?core.KeyDef{\n");
     for (doc.layers) |layer| {
         try writer.writeAll(".{");
         for (layer.actions) |action| {
-            const lowered: ?model.KeyDef = if (action) |a| try p.lowerAction(doc, a) else null;
-            try value(writer, lowered);
+            if (action) |a| try keyDef(gpa, writer, doc, a, null) else try writer.writeAll("null");
             try writer.writeAll(",");
         }
         try writer.writeAll("},\n");
@@ -46,7 +47,7 @@ pub fn generate(gpa: std.mem.Allocator, snapshot: p.snapshot.Snapshot, board: p.
             .timeout = combo.timeout,
             .key_def = try p.lowerAction(doc, combo.action),
         };
-        try value(writer, lowered);
+        try keyDef(gpa, writer, doc, combo.action, .{ .lowered = lowered, .timeout = combo.timeout_variable });
         try writer.writeAll(",\n");
     }
     try writer.writeAll("};\npub const encoder_actions = [_]core.EncoderAction{\n");
@@ -76,6 +77,61 @@ pub fn generate(gpa: std.mem.Allocator, snapshot: p.snapshot.Snapshot, board: p.
     try value(writer, identity);
     try writer.writeAll(";\n}\n");
     return output.toOwnedSlice();
+}
+
+/// The timing variables as named constants that bound fields refer to.
+fn variables(writer: *std.Io.Writer, doc: p.Document) !void {
+    if (doc.variables.len == 0) return;
+    try writer.writeAll("/// Timing variables of the layout.\npub const vars = struct {\n");
+    for (doc.variables) |variable| {
+        try writer.print("    pub const {s}: core.TimeSpan = .{{ .ms = {d} }};\n", .{ variable.name, variable.ms });
+    }
+    try writer.writeAll("};\n");
+}
+
+const ComboContext = struct { lowered: model.Combo2Def, timeout: ?p.VariableId };
+
+/// Writes the lowered action, or the lowered combo of `combo`, with every
+/// bound timing field spelled as its variable.
+fn keyDef(gpa: std.mem.Allocator, writer: *std.Io.Writer, doc: p.Document, action: p.Action, combo: ?ComboContext) !void {
+    var text: std.Io.Writer.Allocating = .init(gpa);
+    defer text.deinit();
+    if (combo) |context| try value(&text.writer, context.lowered) else try value(&text.writer, try p.lowerAction(doc, action));
+    var rendered: []const u8 = text.written();
+    var replaced: std.ArrayList(u8) = .empty;
+    defer replaced.deinit(gpa);
+    var fields: [2]p.variables.Field = undefined;
+    var bound: [3]struct { []const u8, u16, ?p.VariableId } = undefined;
+    var count: usize = 0;
+    if (combo) |context| {
+        bound[count] = .{ "timeout", context.lowered.timeout.ms, context.timeout };
+        count += 1;
+    }
+    for (p.variables.actionFields(action, .{ .combo = 0 }, &fields)) |field| {
+        bound[count] = .{ switch (field.kind) {
+            .tapping_term => "tapping_term",
+            .autofire_delay => "initial_delay",
+            .autofire_repeat => "repeat_interval",
+            .combo_timeout => unreachable,
+        }, field.ms, field.variable };
+        count += 1;
+    }
+    for (bound[0..count]) |entry| {
+        const name, const ms, const id = entry;
+        const variable = p.variables.find(doc, id orelse continue) orelse return error.InvalidVariable;
+        var needle_buffer: [64]u8 = undefined;
+        const needle = try std.fmt.bufPrint(&needle_buffer, ".{s}=.{{.ms={d}}}", .{ name, ms });
+        const at = std.mem.indexOf(u8, rendered, needle) orelse return error.InvalidVariable;
+        var next: std.ArrayList(u8) = .empty;
+        errdefer next.deinit(gpa);
+        try next.appendSlice(gpa, rendered[0..at]);
+        try next.print(gpa, ".{s}=vars.{s}", .{ name, variable.name });
+        try next.appendSlice(gpa, rendered[at + needle.len ..]);
+        replaced.deinit(gpa);
+        replaced = next;
+        rendered = replaced.items;
+    }
+    try writer.writeAll(rendered);
 }
 
 pub const contract = @import("build_contract.zig");
