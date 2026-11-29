@@ -452,12 +452,10 @@ fn capture(self: *Context, bounds: dvui.Rect) !void {
                     null;
                 if (usage) |found| {
                     event.handle(@src(), &data);
-                    var mods: Modifiers = .{
-                        .left_ctrl = key.mod.control(),
-                        .left_shift = key.mod.shift() or found.shift,
-                        .left_alt = key.mod.alt() or found.option,
-                        .left_gui = key.mod.command(),
-                    };
+                    var mods = self.host.modifiers(key.mod.shift() or found.shift, found.option);
+                    mods.left_ctrl = key.mod.control();
+                    mods.left_alt = mods.left_alt or key.mod.alt();
+                    mods.left_gui = key.mod.command();
                     if (found.code >= 224) mods = .{};
                     self.session.mutate(.{ .tap_key = .{ .tap_keycode = found.code, .tap_modifiers = mods } });
                     self.view.listening = false;
@@ -469,7 +467,7 @@ fn capture(self: *Context, bounds: dvui.Rect) !void {
                     event.handle(@src(), &data);
                     self.session.mutate(.{ .tap_key = .{
                         .tap_keycode = found.code,
-                        .tap_modifiers = .{ .left_shift = found.shift, .left_alt = found.option },
+                        .tap_modifiers = self.host.modifiers(found.shift, found.option),
                     } });
                     self.view.listening = false;
                     return;

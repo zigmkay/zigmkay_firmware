@@ -262,6 +262,7 @@ fn addInput(s: *Suite, h: Modules.Host) void {
     _ = s.add(step, .core, input.portable);
     _ = s.add(step, .core, input.us_fixture);
     _ = s.add(step, .core, input.hid_tables);
+    _ = s.unit(step, .core, "src/input/input_source.zig", &.{.{ .name = "zkeymap", .module = input.portable }});
     const smoke = b.addExecutable(.{ .name = "input-source-native-check", .root_module = s.mods.root("src/input/native_smoke.zig", input.smoke_deps) });
     _ = smoke.getEmittedBin();
     s.steps.check.dependOn(&smoke.step);

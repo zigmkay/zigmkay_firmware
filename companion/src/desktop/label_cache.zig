@@ -281,7 +281,7 @@ pub fn computeKeyContent(
     entry.hid_code = key.tap_keycode;
     entry.dead = key.dead;
     const mods = key.tap_modifiers;
-    entry.shortcut = mods.left_ctrl or mods.right_ctrl or mods.left_gui or mods.right_gui;
+    entry.shortcut = labels.isShortcut(labels.running_host, mods);
     const scancode = std.enums.fromInt(zkeymap.ScanCode, key.tap_keycode) orelse {
         entry.unproven = true;
         return entry.withLabel("???");

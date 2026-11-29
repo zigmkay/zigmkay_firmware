@@ -16,6 +16,37 @@ pub fn runningHost() Host {
     return running_host;
 }
 
+/// Whether `mods` make a shortcut on `host` rather than type a character.
+/// Control and the OS key always do. Option types characters on macOS. On
+/// Windows and Linux, Alt makes a shortcut and AltGr (Right Alt) types the
+/// third level; Windows also treats Ctrl+Alt as AltGr, Linux does not.
+pub fn isShortcut(host: Host, mods: Modifiers) bool {
+    const ctrl = mods.left_ctrl or mods.right_ctrl;
+    const alt = mods.left_alt or mods.right_alt;
+    if (mods.left_gui or mods.right_gui) return true;
+    return switch (host) {
+        .macos => ctrl,
+        .windows => if (mods.right_alt or (ctrl and alt)) false else ctrl or alt,
+        .linux => ctrl or (alt and !mods.right_alt),
+    };
+}
+
+test "shortcut modifiers follow the host's AltGr rules" {
+    const t = std.testing;
+    try t.expect(!isShortcut(.macos, .{ .left_alt = true }));
+    try t.expect(isShortcut(.macos, .{ .left_ctrl = true, .left_alt = true }));
+    try t.expect(isShortcut(.macos, .{ .left_gui = true }));
+    try t.expect(!isShortcut(.windows, .{ .right_alt = true }));
+    try t.expect(!isShortcut(.windows, .{ .left_ctrl = true, .left_alt = true, .left_shift = true }));
+    try t.expect(isShortcut(.windows, .{ .left_alt = true }));
+    try t.expect(isShortcut(.windows, .{ .left_ctrl = true }));
+    try t.expect(isShortcut(.windows, .{ .right_alt = true, .left_gui = true }));
+    try t.expect(!isShortcut(.linux, .{ .right_alt = true, .right_shift = true }));
+    try t.expect(isShortcut(.linux, .{ .left_ctrl = true, .left_alt = true }));
+    try t.expect(isShortcut(.linux, .{ .left_alt = true }));
+    try t.expect(!isShortcut(.linux, .{ .left_shift = true }));
+}
+
 /// The symbol a compact keycap draws for a HID usage, if it has one.
 pub fn usageSymbol(code: u8) ?Symbol {
     return switch (code) {
@@ -417,7 +448,7 @@ fn keyPressLabel(
     if (comptime @TypeOf(km) != @TypeOf(null)) {
         // Shortcuts retain their modifiers, but their base key follows the
         // layout. Text-producing modifiers are consumed only on success.
-        const shortcut = mods.left_ctrl or mods.right_ctrl or mods.left_gui or mods.right_gui;
+        const shortcut = isShortcut(running_host, mods);
         const translated = km.keyToText(.{
             .tap_keycode = key.tap_keycode,
             .tap_modifiers = if (shortcut) .{} else mods,
