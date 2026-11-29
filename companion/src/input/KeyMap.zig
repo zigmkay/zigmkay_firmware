@@ -53,8 +53,9 @@ pub const KeyMap = struct {
     ///   "BACKSPACE") regardless of modifiers or the active layout.
     /// - Layout-dependent keys (letters, digits, punctuation, numpad) are
     ///   translated by the OS backend.
-    /// - The first press of a dead key returns len=0; the composed character
-    ///   is returned on the subsequent call.
+    /// - On macOS and Linux the first press of a dead key returns len=0 and the
+    ///   composed character is returned on the subsequent call. Windows returns
+    ///   the accent itself (e.g. "^") and keeps no dead-key state.
     pub fn keyToText(km: *KeyMap, input: KeyCodeFire) root.TextResult {
         if (isLayoutDependent(input.tap_keycode)) {
             return if (km.os) |os| os.keyToText(input) else .{};

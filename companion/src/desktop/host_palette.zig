@@ -57,6 +57,12 @@ pub const Cache = struct {
                     entry.* = try a.dupe(u8, text);
                     continue;
                 }
+                // Without a character on the third level (AltGr on Windows),
+                // the US caption would name a character the key does not type.
+                if (mods & 2 != 0) {
+                    entry.* = "";
+                    continue;
+                }
             }
             entry.* = try a.dupe(u8, text);
         };
@@ -112,6 +118,11 @@ test "AltGr captions and chords on a German Windows layout" {
     try t.expectEqualStrings("@", cache.caption(20, false, true));
     try t.expectEqualStrings("Q", cache.caption(20, true, false));
     try t.expectEqual(Modifiers{ .right_alt = true }, cache.modifiers(false, true));
+    // A key with no AltGr character stays blank instead of showing its US caption.
+    try t.expectEqualStrings("", cache.caption(29, false, true));
+    try t.expectEqualStrings("", cache.caption(51, true, true));
+    // Keys the layout does not translate keep their labels on every level.
+    try t.expectEqualStrings(cache.caption(58, false, false), cache.caption(58, false, true));
 }
 
 pub const HostKey = struct { code: u8, name: []const u8 = "", units: f32 = 1 };

@@ -96,7 +96,8 @@ fn dragSource(view: *View, model: *const desktop.model.Model, cache: *const desk
     for (dvui.events()) |*event| {
         if (!key.matchEvent(event) or event.evt != .mouse) continue;
         const mouse = event.evt.mouse;
-        if (mouse.action == .press and mouse.button == .left) {
+        // A blank key types nothing at this level, so it offers no chord.
+        if (mouse.action == .press and mouse.button == .left and caption.len != 0) {
             event.handle(@src(), key.data());
             dvui.captureMouse(key.data(), event.num);
             dvui.focusWidget(key.data().id, null, null);
