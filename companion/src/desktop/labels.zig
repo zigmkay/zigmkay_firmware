@@ -634,8 +634,6 @@ pub fn action(value: ?p.Action, buffer: []u8) []const u8 {
     };
 }
 
-pub const HostKey = struct { code: u8, name: []const u8 = "", units: f32 = 1 };
-
 /// Compares a compact caption by its readable glyphs and checks that every
 /// keyboard glyph in it is a drawable symbol rather than font text.
 fn expectCaption(expected: []const u8, caption: []const u8) !void {
@@ -845,98 +843,6 @@ test "all basic keycodes have names and companion namespaces remain distinct" {
         .tap_modifiers = .{ .left_shift = true },
     } }, &buffer), "Shift"));
 }
-
-pub const rows = [_][]const HostKey{
-    &.{
-        .{ .code = 41 },
-        .{ .code = 58 },
-        .{ .code = 59 },
-        .{ .code = 60 },
-        .{ .code = 61 },
-        .{ .code = 62 },
-        .{ .code = 63 },
-        .{ .code = 64 },
-        .{ .code = 65 },
-        .{ .code = 66 },
-        .{ .code = 67 },
-        .{ .code = 68 },
-        .{ .code = 69 },
-        .{ .code = 76, .name = "Del" },
-    },
-    &.{
-        .{ .code = 53 },
-        .{ .code = 30 },
-        .{ .code = 31 },
-        .{ .code = 32 },
-        .{ .code = 33 },
-        .{ .code = 34 },
-        .{ .code = 35 },
-        .{ .code = 36 },
-        .{ .code = 37 },
-        .{ .code = 38 },
-        .{ .code = 39 },
-        .{ .code = 45 },
-        .{ .code = 46 },
-        .{ .code = 42, .units = 2 },
-    },
-    &.{
-        .{ .code = 43, .units = 1.5 },
-        .{ .code = 20 },
-        .{ .code = 26 },
-        .{ .code = 8 },
-        .{ .code = 21 },
-        .{ .code = 23 },
-        .{ .code = 28 },
-        .{ .code = 24 },
-        .{ .code = 12 },
-        .{ .code = 18 },
-        .{ .code = 19 },
-        .{ .code = 47 },
-        .{ .code = 48 },
-        .{ .code = 49, .units = 1.5 },
-    },
-    &.{
-        .{ .code = 57, .units = 1.75 },
-        .{ .code = 4 },
-        .{ .code = 22 },
-        .{ .code = 7 },
-        .{ .code = 9 },
-        .{ .code = 10 },
-        .{ .code = 11 },
-        .{ .code = 13 },
-        .{ .code = 14 },
-        .{ .code = 15 },
-        .{ .code = 51 },
-        .{ .code = 52 },
-        .{ .code = 40, .units = 2.25 },
-    },
-    &.{
-        .{ .code = 225, .name = "Shift", .units = 2.25 },
-        .{ .code = 29 },
-        .{ .code = 27 },
-        .{ .code = 6 },
-        .{ .code = 25 },
-        .{ .code = 5 },
-        .{ .code = 17 },
-        .{ .code = 16 },
-        .{ .code = 54 },
-        .{ .code = 55 },
-        .{ .code = 56 },
-        .{ .code = 229, .name = "Shift", .units = 1.75 },
-        .{ .code = 82 },
-    },
-    &.{
-        .{ .code = 224, .name = "Control", .units = 1.25 },
-        .{ .code = 226, .name = "Option", .units = 1.25 },
-        .{ .code = 227, .name = "Command", .units = 1.5 },
-        .{ .code = 44, .units = 5.5 },
-        .{ .code = 231, .name = "Command", .units = 1.5 },
-        .{ .code = 230, .name = "Option" },
-        .{ .code = 80 },
-        .{ .code = 81 },
-        .{ .code = 79 },
-    },
-};
 
 test "host glyphs aliases and fallback preserve HID values" {
     var buffer: [256]u8 = undefined;

@@ -485,7 +485,7 @@ const Found = struct { code: u8, shift: bool = false, option: bool = false };
 /// Option. Letters match either case when `exact` is false.
 fn find(host: *const desktop.host_palette.Cache, text: []const u8, exact: bool) ?Found {
     for ([_][2]bool{ .{ false, false }, .{ true, false }, .{ false, true }, .{ true, true } }) |variant| {
-        for (desktop.host_palette.rows) |row| for (row) |key| {
+        for (desktop.host_palette.rows(host.host)) |row| for (row) |key| {
             const caption = host.caption(key.code, variant[0], variant[1]);
             const same = if (exact) std.mem.eql(u8, caption, text) else std.ascii.eqlIgnoreCase(caption, text);
             if (same and key.code >= 4 and key.code < 224) return .{ .code = key.code, .shift = variant[0], .option = variant[1] };
