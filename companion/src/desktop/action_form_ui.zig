@@ -7,6 +7,7 @@ const desktop = @import("desktop-core");
 const p = @import("project");
 const types = @import("layout-model");
 const ui = @import("editor-ui");
+const timing_field = @import("timing-field-ui");
 const labels = desktop.labels;
 const Symbol = labels.keycap_symbols.Symbol;
 
@@ -15,6 +16,12 @@ pub const Draft = desktop.action_form.Draft;
 pub const Options = struct {
     /// Offers the transparent (inherited) mode. Combos cannot be transparent.
     inherit: bool = true,
+    /// Variables the timing fields can use.
+    variables: []const p.Variable = &.{},
+    /// The id a variable created from a timing field gets; null offers none.
+    next_variable: ?p.VariableId = null,
+    /// Receives a variable created from a timing field.
+    created: ?*?timing_field.NewVariable = null,
 };
 
 /// Text in the flowing layout, in the editor font. In a row it is centered
@@ -179,6 +186,44 @@ fn number(t: ui.Theme, comptime T: type, value: *T, title: []const u8, unit: []c
         .gravity_y = 0.5,
     });
     if (unit.len != 0) rowText(unit, 13, t.muted, id +% 1);
+}
+
+/// A titled timing field in the flowing layout that takes a number or a variable.
+fn timing(t: ui.Theme, value: *u16, variable: *?p.VariableId, title: []const u8, tag: []const u8, options: Options) void {
+    const id = std.hash.Wyhash.hash(0, title);
+    const field_w: f32 = 180;
+    const line = dvui.box(@src(), .{ .dir = .horizontal }, .{ .id_extra = id, .margin = .{ .w = 18, .y = 2, .h = 2 } });
+    defer line.deinit();
+    rowText(title, 13, t.muted, id);
+    const holder = dvui.box(@src(), .{}, .{
+        .id_extra = id,
+        .min_size_content = .{ .w = field_w, .h = 34 },
+        .max_size_content = .{ .w = field_w, .h = 34 },
+        .margin = .{ .x = 10 },
+        .padding = .{},
+        .gravity_y = 0.5,
+    });
+    defer holder.deinit();
+    const edit = timing_field.draw(t, .{
+        .tag = tag,
+        .rect = .{ .x = 0, .y = 0, .w = field_w, .h = 34 },
+        .value = .{ .ms = value.*, .variable = variable.* },
+        .variables = options.variables,
+        .size = 13,
+    }) orelse return;
+    switch (edit) {
+        .set => |binding| {
+            value.* = binding.ms;
+            variable.* = binding.variable;
+        },
+        .create => |created| {
+            const next = options.next_variable orelse return;
+            const slot = options.created orelse return;
+            slot.* = created;
+            value.* = created.ms;
+            variable.* = next;
+        },
+    }
 }
 
 const modifier_fields = .{ "left_ctrl", "left_shift", "left_alt", "left_gui", "right_ctrl", "right_shift", "right_alt", "right_gui" };
@@ -472,11 +517,11 @@ pub fn draw(draft: *Draft, doc: p.Document, theme: ui.Theme, options: Options) !
         const line = row(6);
         defer line.deinit();
         if (draft.mode == 4) {
-            number(theme, u16, &draft.term, "Tapping term", "ms");
+            timing(theme, &draft.term, &draft.term_variable, "Tapping term", "action.tapping_term", options);
             _ = dvui.checkbox(@src(), &draft.retro, "Retro tapping", .{ .gravity_y = 0.5 });
         } else {
-            number(theme, u16, &draft.initial, "Initial delay", "ms");
-            number(theme, u16, &draft.repeat, "Repeat every", "ms");
+            timing(theme, &draft.initial, &draft.initial_variable, "Initial delay", "action.initial_delay", options);
+            timing(theme, &draft.repeat, &draft.repeat_variable, "Repeat every", "action.repeat_interval", options);
         }
     }
 }

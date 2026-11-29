@@ -122,6 +122,9 @@ pub const Fixture = struct {
         status,
         /// `--offline-drawers-frames`: the combo, callback and encoder drawers.
         drawers,
+        /// `--offline-variables-frames`: the Variables section and the
+        /// states of a timing field.
+        variables,
         native_status,
         native_drawers,
         native_onboarding,
@@ -236,6 +239,7 @@ fn parseKind(flag: []const u8) error{Usage}!Fixture.Kind {
         .{ "--offline-catalog-frames", .catalog },
         .{ "--offline-status-frames", .status },
         .{ "--offline-drawers-frames", .drawers },
+        .{ "--offline-variables-frames", .variables },
         .{ "--native-status-frames", .native_status },
         .{ "--native-drawers-frames", .native_drawers },
         .{ "--native-onboarding-frames", .native_onboarding },
@@ -291,6 +295,7 @@ test "fixture modes keep their frame bounds and video requirements" {
     try expectFixture(.{ .kind = .host_layout, .frames = 3 }, &.{ "app", "--offline-host-layout-frames", "3" }, dummy_video);
     try t.expectError(error.DummyVideoRequired, parse(&.{ "app", "--offline-host-layout-frames", "3" }, .{}));
     try expectFixture(.{ .kind = .drawers, .frames = 24 }, &.{ "app", "--offline-drawers-frames", "24" }, dummy_video);
+    try expectFixture(.{ .kind = .variables, .frames = 28 }, &.{ "app", "--offline-variables-frames", "28" }, dummy_video);
     try expectFixture(.{ .kind = .build, .frames = 30_000 }, &.{ "app", "--offline-build-frames", "30000" }, dummy_video);
     try expectFixture(.{ .kind = .tutor, .frames = 124 }, &.{ "app", "--offline-tutor-frames", "124" }, dummy_video);
     try expectFixture(.{ .kind = .native_tutor, .frames = 124 }, &.{ "app", "--native-tutor-frames", "124" }, .{});

@@ -35,6 +35,12 @@ keyboard icon in the tray.
   assignable too.
 - **Combos.** Pick the two keys of a combo on the PCB schematic and give the
   combo its own action.
+- **Timing variables.** Every timing field (tapping term, autofire start and
+  repeat, combo timeout) takes a number or a variable name, as in Onshape. New
+  layouts start with `tapping_term`, `autofire_delay`, `autofire_repeat` and
+  `combo_timeout`; change a value once in **Variables** and every key and combo
+  that uses it follows. Hovering a variable outlines its keys, and the exported
+  keymap names each one as a Zig constant.
 - **Encoders as knob directions.** On boards with rotary encoders, the
   **Encoders** tab shows each knob with one action per direction, clockwise and
   counter-clockwise. A knob's push button is an ordinary key on the keyboard.

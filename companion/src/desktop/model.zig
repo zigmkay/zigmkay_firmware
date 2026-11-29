@@ -156,6 +156,19 @@ pub const Model = struct {
         selected: []const bool,
         values: []const ?p.Action,
     ) !void {
+        return self.applyBatchWith(starting_id, layer_id, selected, values, null);
+    }
+
+    /// `applyBatch` that also replaces the layout's variables, so a variable
+    /// created from a field and the binding to it are one history entry.
+    pub fn applyBatchWith(
+        self: *Model,
+        starting_id: [32]u8,
+        layer_id: p.LayerId,
+        selected: []const bool,
+        values: []const ?p.Action,
+        variables: ?[]const p.Variable,
+    ) !void {
         const actual = try self.id();
         if (!std.mem.eql(u8, &actual, &starting_id)) return error.StaleSession;
         const doc = self.document();
@@ -176,6 +189,7 @@ pub const Model = struct {
         };
         layers[layer_index].actions = actions;
         snapshot.document.layers = layers;
+        if (variables) |list| snapshot.document.variables = list;
         try self.commit(snapshot);
     }
 
@@ -291,6 +305,14 @@ pub const Model = struct {
     pub fn setCombos(self: *Model, combos: []const p.Combo) !void {
         var snapshot = self.current.snapshot;
         snapshot.document.combos = combos;
+        try self.commit(snapshot);
+    }
+
+    /// Commits a document derived from the current one, as one undoable
+    /// edit; variable edits rewrite fields across layers and combos at once.
+    pub fn setDocument(self: *Model, doc: p.Document) !void {
+        var snapshot = self.current.snapshot;
+        snapshot.document = doc;
         try self.commit(snapshot);
     }
 

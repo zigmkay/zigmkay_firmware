@@ -9,6 +9,7 @@ const desktop = @import("desktop-core");
 const p = @import("project");
 const ui = @import("editor-ui");
 const keyboard = @import("keyboard-ui");
+const timing_field = @import("timing-field-ui");
 const labels = desktop.labels;
 const catalog = desktop.action_catalog;
 const editing = desktop.inspector_session;
@@ -47,8 +48,10 @@ pub const Frame = struct {
 /// Inner padding of number fields, so their digits fit a 34 high field.
 const number_padding: dvui.Rect = .{ .x = 8, .y = 5, .w = 8, .h = 5 };
 const tap_width: f32 = 440;
-const hold_width: f32 = 430;
+const hold_width: f32 = 480;
 const margin: f32 = 18;
+/// Width of a timing field: room for a variable chip and its value.
+const field_w: f32 = 210;
 
 /// Borrowed for one frame. Mutations go straight to the session's drafts.
 const Context = struct {
@@ -81,6 +84,18 @@ const Context = struct {
         var count: usize = 0;
         for (self.session.selected) |selected| count += @intFromBool(selected);
         return count;
+    }
+
+    /// The binding a timing field edit asks for. A new variable is staged in
+    /// the session and applies together with the binding.
+    fn timingEdit(self: *Context, edit: ?timing_field.Edit) ?p.Timing {
+        return switch (edit orelse return null) {
+            .set => |binding| binding,
+            .create => |created| self.session.createVariable(created.nameSlice(), created.ms) catch |err| {
+                self.report(err);
+                return null;
+            },
+        };
     }
 
     fn mixed(self: *const Context) bool {
@@ -898,20 +913,18 @@ fn timing(self: *Context, action: ?p.Action, y: f32, inner: f32) void {
         return;
     }
     sectionLabel(self, "Counts as held after", y);
-    var term = value.tap_hold.tapping_term.ms;
-    if (dvui.textEntryNumber(@src(), u16, .{ .value = &term, .min = 1, .max = 10000 }, .{
-        .rect = .{ .x = margin, .y = y + 18, .w = 86, .h = 34 },
+    const edit = timing_field.draw(self.theme, .{
         .tag = "key.editor.tapping_term",
-        .padding = number_padding,
-    }).changed) self.session.mutate(.{ .tapping_term = term });
-    if (self.view.focus_term) if (dvui.tagGet("key.editor.tapping_term")) |field| {
-        dvui.focusWidget(field.id, null, null);
-        self.view.focus_term = false;
-    };
-    ui.label(self.muted, "ms", .{ .x = margin + 92, .y = y + 26, .w = 30, .h = 18 }, 13);
+        .rect = .{ .x = margin, .y = y + 18, .w = field_w, .h = 34 },
+        .value = .{ .ms = value.tap_hold.tapping_term.ms, .variable = value.tap_hold.tapping_term_variable },
+        .variables = self.session.variables,
+        .focus = self.view.focus_term,
+    });
+    self.view.focus_term = false;
+    if (self.timingEdit(edit)) |binding| self.session.mutate(.{ .tapping_term = binding });
     var retro = value.tap_hold.retro_tapping;
     if (dvui.checkbox(@src(), &retro, "Send the tap if released alone", .{
-        .rect = .{ .x = margin + 130, .y = y + 22, .w = inner - 130, .h = 26 },
+        .rect = .{ .x = margin + field_w + 14, .y = y + 22, .w = inner - field_w - 14, .h = 26 },
         .tag = "key.editor.retro",
         .font = ui.editorFont("Send", 13),
         .color_text = .{ .color = self.theme.text },
@@ -954,29 +967,31 @@ fn autofireCard(self: *Context, action: ?p.Action, bounds: dvui.Rect) void {
     note.color_text = .{ .color = t.muted };
     dvui.labelNoFmt(@src(), if (possible) "instead of a hold action" else "needs a tap action", .{ .align_x = 1 }, note);
     ui.label(self.muted, "While held, the tap repeats.", .{ .x = bounds.x + 42, .y = bounds.y + 42, .w = bounds.w - 56, .h = 18 }, 13);
-    const fields = [_]struct { title: []const u8, x: f32 }{ .{ .title = "Start after", .x = 42 }, .{ .title = "Repeat every", .x = 182 } };
-    var delay: u16 = 180;
-    var interval: u16 = 50;
+    const column_w = (bounds.w - 42 - 12 - 12) / 2;
+    const fields = [_]struct { title: []const u8, x: f32 }{
+        .{ .title = "Start after", .x = 42 },
+        .{ .title = "Repeat every", .x = 42 + column_w + 12 },
+    };
+    // Off, the fields preview what turning autofire on would use.
+    var values: [2]p.Timing = .{ self.session.defaults.initial_delay, self.session.defaults.repeat_interval };
     if (on) {
-        delay = action.?.tap_with_autofire.initial_delay.ms;
-        interval = action.?.tap_with_autofire.repeat_interval.ms;
+        const fire = action.?.tap_with_autofire;
+        values = .{
+            .{ .ms = fire.initial_delay.ms, .variable = fire.initial_delay_variable },
+            .{ .ms = fire.repeat_interval.ms, .variable = fire.repeat_interval_variable },
+        };
     }
     for (fields, 0..) |field, index| {
         const x = bounds.x + field.x;
         ui.label(self.muted, field.title, .{ .x = x, .y = bounds.y + 66, .w = 120, .h = 16 }, 12);
-        const value = if (index == 0) &delay else &interval;
-        if (on) {
-            if (dvui.textEntryNumber(@src(), u16, .{ .value = value, .min = 1, .max = 10000 }, .{
-                .id_extra = index,
-                .rect = .{ .x = x, .y = bounds.y + 82, .w = 86, .h = 34 },
-                .padding = number_padding,
-                .tag = if (index == 0) "key.editor.initial_delay" else "key.editor.repeat_interval",
-            }).changed) self.session.mutate(if (index == 0) .{ .initial_delay = value.* } else .{ .repeat_interval = value.* });
-        } else {
-            var buffer: [16]u8 = undefined;
-            ui.label(self.muted, std.fmt.bufPrint(&buffer, "{d}", .{value.*}) catch "", .{ .x = x + 10, .y = bounds.y + 90, .w = 70, .h = 20 }, 14);
-        }
-        ui.label(self.muted, "ms", .{ .x = x + 92, .y = bounds.y + 92, .w = 30, .h = 18 }, 13);
+        const edit = timing_field.draw(self.theme, .{
+            .tag = if (index == 0) "key.editor.initial_delay" else "key.editor.repeat_interval",
+            .rect = .{ .x = x, .y = bounds.y + 82, .w = column_w, .h = 34 },
+            .value = values[index],
+            .variables = self.session.variables,
+            .enabled = on,
+        });
+        if (self.timingEdit(edit)) |binding| self.session.mutate(if (index == 0) .{ .initial_delay = binding } else .{ .repeat_interval = binding });
     }
 }
 

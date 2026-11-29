@@ -14,8 +14,22 @@ pub const Action = struct {
     keys: [2]usize,
     layer: usize,
     timeout: u16,
+    timeout_variable: ?p.VariableId,
     draft: Draft,
+    created: Created,
     kind: Kind,
+};
+
+/// A variable created from a field of the sheet. It reaches the document
+/// with the combo on Save.
+pub const Created = struct {
+    id: p.VariableId = 0,
+    name: [p.Limits.variable_name_bytes + 1]u8 = @splat(0),
+    ms: u16 = 0,
+
+    pub fn nameSlice(self: *const Created) []const u8 {
+        return std.mem.sliceTo(&self.name, 0);
+    }
 };
 
 pub const Session = struct {
@@ -27,13 +41,45 @@ pub const Session = struct {
     keys: [2]usize = .{ 0, 1 },
     layer: usize = 0,
     timeout: u16 = 30,
+    timeout_variable: ?p.VariableId = null,
     draft: Draft = .{ .mode = 2, .tap = .{ .key_press = .{ .tap_keycode = 4 } } },
+    /// The timeout and timings a new combo starts with.
+    defaults: Draft = .{},
+    default_timeout: p.Timing = .{ .ms = 30 },
+    created: Created = .{},
 
     pub fn init(model: *const Model) !Session {
         if (model.document().key_ids.len < 2) return error.ComboNeedsTwoKeys;
         var session: Session = .{ .snapshot = try model.id() };
+        session.loadDefaults(model.document());
         try session.select(model, 0);
         return session;
+    }
+
+    fn loadDefaults(self: *Session, doc: p.Document) void {
+        self.defaults = .{};
+        self.defaults.bindUnused(doc);
+        self.default_timeout = p.variables.default(doc, .combo_timeout) orelse .{ .ms = 30 };
+    }
+
+    /// The document's variables, for fields that pick one.
+    pub fn variables(self: *const Session, doc: p.Document, buffer: []p.Variable) []const p.Variable {
+        const count = @min(doc.variables.len, buffer.len);
+        @memcpy(buffer[0..count], doc.variables[0..count]);
+        if (self.created.id == 0 or count == buffer.len) return buffer[0..count];
+        buffer[count] = .{ .id = self.created.id, .name = self.created.nameSlice(), .ms = self.created.ms };
+        return buffer[0 .. count + 1];
+    }
+
+    /// Creates a variable from a field of the sheet. Returns the binding.
+    pub fn createVariable(self: *Session, doc: p.Document, name: []const u8, ms: u16) !p.Timing {
+        if (self.created.id != 0) return error.VariableAlreadyCreated;
+        if (!p.variables.nameValid(name) or ms == 0) return error.InvalidVariable;
+        if (p.variables.findName(doc, name) != null) return error.DuplicateVariable;
+        if (doc.variables.len >= p.Limits.variables) return error.TooManyVariables;
+        self.created = .{ .id = p.variables.nextId(doc), .ms = ms };
+        @memcpy(self.created.name[0..name.len], name);
+        return .{ .ms = ms, .variable = self.created.id };
     }
 
     /// Picks combo `index`, or the last one before it; selects nothing when
@@ -78,12 +124,27 @@ pub const Session = struct {
         self.keys = .{ first, second };
         self.layer = layer_index;
         self.timeout = combo.timeout.ms;
+        self.timeout_variable = combo.timeout_variable;
         self.draft = Draft.from(combo.action);
+        self.draft.bindUnused(doc);
+        self.created = .{};
     }
 
     /// Starts an unsaved combo on the current layer.
     pub fn new(self: *Session) void {
-        self.* = .{ .snapshot = self.snapshot, .layer = self.layer, .creating = true };
+        var draft: Draft = self.defaults;
+        draft.mode = 2;
+        draft.tap = .{ .key_press = .{ .tap_keycode = 4 } };
+        self.* = .{
+            .snapshot = self.snapshot,
+            .layer = self.layer,
+            .creating = true,
+            .timeout = self.default_timeout.ms,
+            .timeout_variable = self.default_timeout.variable,
+            .draft = draft,
+            .defaults = self.defaults,
+            .default_timeout = self.default_timeout,
+        };
     }
 
     pub fn action(self: Session, kind: Kind) Action {
@@ -94,7 +155,9 @@ pub const Session = struct {
             .keys = self.keys,
             .layer = self.layer,
             .timeout = self.timeout,
+            .timeout_variable = self.timeout_variable,
             .draft = self.draft,
+            .created = self.created,
             .kind = kind,
         };
     }
@@ -126,6 +189,7 @@ pub const Session = struct {
                     .key_ids = .{ doc.key_ids[self.keys[0]], doc.key_ids[self.keys[1]] },
                     .layer_id = doc.layers[self.layer].id,
                     .timeout = .{ .ms = self.timeout },
+                    .timeout_variable = self.timeout_variable,
                     .action = self.draft.action() orelse return error.ComboCannotBeTransparent,
                 };
                 next_index = index;
@@ -138,9 +202,14 @@ pub const Session = struct {
         }
         var snapshot = model.current.snapshot;
         snapshot.document.combos = combos;
+        var list: [p.Limits.variables + 1]p.Variable = undefined;
+        if (rendered.kind == .save and self.created.id != 0)
+            snapshot.document.variables = self.variables(doc, &list);
         const next_digest = try p.snapshot.projectDigest(model.gpa, snapshot, model.board);
-        try model.setCombos(combos);
+        try model.setDocument(snapshot.document);
         self.snapshot = next_digest;
+        self.created = .{};
+        self.loadDefaults(model.document());
         self.index = next_index;
         self.creating = false;
         // A deleted combo hands the selection to its successor, else its predecessor.

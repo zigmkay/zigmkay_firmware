@@ -6,12 +6,14 @@ const editing = @import("inspector_session.zig");
 const inspector_action = @import("inspector_action.zig");
 const keys = @import("key_selection.zig");
 const layers = @import("layer_editor.zig");
+const variables = @import("variable_editor.zig");
 const chords = @import("chord_action.zig");
 pub const Open = enum { paths, combo, callback, editor, practice, encoders, keyboards };
 
 pub const Intent = union(enum) {
     select: struct { index: usize, extend: bool },
     layer: struct { kind: layers.Kind, target: p.LayerId, name: [129]u8 },
+    variable: variables.Action,
     chord: struct { chord: @import("assignment.zig").Chord, held: bool, target: ?usize },
     undo,
     redo,
@@ -55,6 +57,15 @@ pub const Request = struct {
             .layer = action.selected,
             .selection = chords.selectionDigest(model),
             .intent = .{ .layer = .{ .kind = action.kind, .target = action.target, .name = action.name } },
+        };
+    }
+
+    pub fn fromVariable(action: variables.Action, model: *const Model) Request {
+        return .{
+            .snapshot = action.snapshot,
+            .layer = model.document().layers[model.layer].id,
+            .selection = chords.selectionDigest(model),
+            .intent = .{ .variable = action },
         };
     }
 
@@ -210,6 +221,11 @@ pub const State = struct {
             .paste => try model.paste(),
             .open => |target| return .{ .open = target },
             .rename_layout => |value| try model.renameLayout(std.mem.sliceTo(&value, 0)),
+            .variable => |value| {
+                var current = value;
+                current.snapshot = captured.snapshot;
+                try variables.dispatch(model, current);
+            },
             .save => return .{ .save = captured },
             .build => return .{ .build = captured },
             .flash => return .{ .flash = captured },

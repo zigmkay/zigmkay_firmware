@@ -150,7 +150,27 @@ build fails. **Copy details** copies both.
 Layers: one 48-high row per layer with a colored number badge and the name.
 The selected row is tinted with its color and outlined in it. Duplicate and
 delete appear as icon buttons on the row. Renaming happens in place below the
-list for the selected layer.
+list for the selected layer. Six rows show before the list scrolls.
+
+Variables (issue #80, below the layers): one row per timing variable with its
+name, value and use count, and a + button that adds one. Hovering a row, or
+selecting it, outlines every key on the shown layer that uses it in `accent`.
+The selected variable's name and value are edited below the list (Enter or
+leaving the field applies); renaming keeps every use, a new value reaches every
+use, and deleting turns each use into the variable's current number. Each is
+one undo step. A layout without variables offers **Add base variables**:
+`tapping_term`, `autofire_delay`, `autofire_repeat` and `combo_timeout`, each
+with the most common value of its kind, bound to every field with that value.
+New layouts start with them.
+
+Timing fields (tapping term, autofire start and repeat, combo timeout and the
+timings of a combo's action) take a number or a variable. A bound field shows
+an `fx` chip with the variable's name and its value in `muted`. Typing digits
+makes a plain number and replaces the binding; letters list matching variables;
+an unknown name offers **+ New variable**, which opens a small panel with the
+field's previous value to create it. The document stores the variable's id
+next to the number of each bound field, and the exported keymap spells bound
+fields as `vars.<name>`.
 
 Keyboard panel: the edited layer as a chip in its color, the board name in
 `muted`, and a Keys / Combos / Encoders segmented control on the right. The
