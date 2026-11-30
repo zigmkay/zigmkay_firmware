@@ -371,10 +371,10 @@ test "editor dispatch resolves owned staged drafts before captured navigation" {
     try owner.sync(&model);
     owner.inspector.mutate(.{ .tap_usage = 7 });
     try t.expect(
-        (try owner.request(&model, try dispatch.Request.capture(&model, .{ .open = .combo }))) == .pending,
+        (try owner.request(&model, try dispatch.Request.capture(&model, .{ .open = .encoders }))) == .pending,
     );
     const discard = try desktop.inspector_action.Action.capture(&owner.inspector, &model, .resolve_discard);
-    try t.expectEqual(dispatch.Open.combo, (try owner.inspect(&model, discard)).open);
+    try t.expectEqual(dispatch.Open.encoders, (try owner.inspect(&model, discard)).open);
     try t.expectEqual(@as(usize, 1), model.undo_stack.items.len);
     try t.expect(!owner.inspector.dirty());
     // Dirty document close is separate from inspector draft resolution.
@@ -625,81 +625,76 @@ const project = @import("project");
 const jobs = @import("companion-jobs");
 const options = @import("options");
 
-test "combo editor commits stable IDs once and refuses invalid or stale rendered edits" {
+test "combo edits go through the editor dispatch and the key editor edits a selected combo" {
     const t = std.testing;
+    const dispatch = desktop.editor_dispatch;
     var loaded = try project.profiles.create(t.allocator, .eurmac);
     defer loaded.deinit();
     var model = try desktop.model.Model.init(t.allocator, project.profiles.board, loaded.snapshot);
     defer model.deinit();
-    var editor = try desktop.combo_editor.Session.init(&model);
-    const before = try model.id();
+    var owner = try dispatch.State.init(&model);
+    defer owner.deinit();
+    const doc = model.document();
+    const before = doc.combos.len;
     const history = model.undo_stack.items.len;
-    editor.new();
-    editor.keys = .{ 0, 0 };
-    try t.expectError(error.InvalidCombo, editor.dispatch(&model, editor.action(.save)));
-    try t.expectEqualDeep(before, try model.id());
-    editor.keys = .{ 0, 1 };
-    const rendered = editor.action(.save);
-    editor.timeout += 1;
-    try t.expectError(error.StaleComboAction, editor.dispatch(&model, rendered));
-    try editor.dispatch(&model, editor.action(.save));
+    // Two keys without a combo on the base layer.
+    const pair: [2]usize = found: for (0..doc.key_ids.len) |first| {
+        for (first + 1..doc.key_ids.len) |second| {
+            var taken = false;
+            for (doc.combos, 0..) |combo, index| if (combo.layer_id == doc.layers[0].id) {
+                const keys = desktop.combo_edit.keys(doc, index).?;
+                if ((keys[0] == first and keys[1] == second) or (keys[0] == second and keys[1] == first)) taken = true;
+            };
+            if (!taken) break :found .{ first, second };
+        }
+    } else return error.NoFreePair;
+
+    const create = try dispatch.Request.fromCombo(.{ .create = pair }, &model);
+    try t.expect((try owner.request(&model, create)) == .none);
+    const index = before;
+    try t.expectEqual(@as(?usize, index), model.selectedCombo());
     try t.expectEqual(history + 1, model.undo_stack.items.len);
-    const index = editor.index.?;
-    const combo = model.document().combos[index];
-    try t.expectEqualStrings(model.document().key_ids[0], combo.key_ids[0]);
-    try t.expectEqualStrings(model.document().key_ids[1], combo.key_ids[1]);
-    try t.expectEqual(model.document().layers[0].id, combo.layer_id);
-    try editor.pick(&model, index);
-    const delete = editor.action(.delete);
-    try editor.dispatch(&model, delete);
-    // The selection moves to the combo before the deleted last one.
-    try t.expectEqual(if (index == 0) null else @as(?usize, index - 1), editor.index);
-    try t.expect(!editor.creating);
-    try model.undo();
-    try t.expectError(error.StaleComboAction, editor.dispatch(&model, editor.action(.save)));
-}
+    try t.expect(model.document().combos[index].action == .none);
+    // A request rendered before the edit is refused.
+    try t.expectError(error.StaleEditorRequest, owner.request(&model, create));
 
-test "opening the combo editor selects the first combo and adds nothing" {
-    const t = std.testing;
-    var loaded = try project.profiles.create(t.allocator, .eurmac);
-    defer loaded.deinit();
-    var snapshot = loaded.snapshot;
-    const keys = project.profiles.board.key_ids;
-    const combos = [_]project.Combo{
-        .{ .key_ids = .{ keys[4], keys[5] }, .layer_id = snapshot.document.layers[0].id, .timeout = .{ .ms = 40 }, .action = .{ .tap_only = .{ .key_press = .{ .tap_keycode = 5 } } } },
-        .{ .key_ids = .{ keys[2], keys[3] }, .layer_id = snapshot.document.layers[0].id, .timeout = .{ .ms = 50 }, .action = .{ .tap_only = .{ .key_press = .{ .tap_keycode = 6 } } } },
-    };
-    snapshot.document.combos = &combos;
-    var model = try desktop.model.Model.init(t.allocator, project.profiles.board, snapshot);
-    defer model.deinit();
-    const before = try model.id();
-    var editor = try desktop.combo_editor.Session.init(&model);
-    try t.expectEqual(@as(?usize, 0), editor.index);
-    try t.expect(!editor.creating and editor.selected());
-    try t.expectEqual(@as(u16, 40), editor.timeout);
-    try t.expectEqual(before, try model.id());
-    try t.expectEqual(@as(usize, 2), model.document().combos.len);
-    try t.expectEqual(@as(usize, 0), model.undo_stack.items.len);
-    // Only New combo starts a draft, and it reaches the document only on Save.
-    editor.new();
-    try t.expect(editor.creating and editor.index == null);
-    try t.expectEqual(@as(usize, 2), model.document().combos.len);
-    try editor.dispatch(&model, editor.action(.save));
-    try t.expectEqual(@as(usize, 3), model.document().combos.len);
-    try t.expectEqual(@as(?usize, 2), editor.index);
-    try t.expectEqual(@as(usize, 1), model.undo_stack.items.len);
+    // The key editor's session follows the selection and edits the combo.
+    try owner.sync(&model);
+    try t.expectEqual(@as(?usize, index), owner.inspector.combo);
+    try t.expect(owner.inspector.first().? == .none);
+    owner.inspector.mutate(.{ .tap_usage = 41 });
+    owner.inspector.mutate(.{ .hold_layer = model.document().layers[1].id });
+    // A combo always keeps an action of its own.
+    owner.inspector.mutate(.inherit);
+    try t.expect(owner.inspector.first() != null);
+    try owner.inspector.validate(&model);
+    _ = try owner.inspect(&model, try desktop.inspector_action.Action.capture(&owner.inspector, &model, .apply));
+    const action = model.document().combos[index].action;
+    try t.expectEqual(@as(u8, 41), action.tap_hold.tap.key_press.?.tap_keycode);
+    try t.expectEqual(@as(?project.LayerId, model.document().layers[1].id), action.tap_hold.hold.layer_id);
+    try t.expectEqualStrings(doc.key_ids[pair[0]], model.document().combos[index].key_ids[0]);
+    try t.expectEqual(history + 2, model.undo_stack.items.len);
+    // No key changed.
+    for (model.document().layers, loaded.snapshot.document.layers) |edited, original|
+        try t.expectEqualDeep(original.actions, edited.actions);
 
-    // Without combos nothing is selected and Save is refused.
-    var empty_model = try desktop.model.Model.init(t.allocator, project.profiles.board, loaded.snapshot);
-    defer empty_model.deinit();
-    const empty_before = try empty_model.id();
-    var empty = try desktop.combo_editor.Session.init(&empty_model);
-    if (empty_model.document().combos.len == 0) {
-        try t.expect(!empty.selected());
-        try t.expectError(error.InvalidCombo, empty.dispatch(&empty_model, empty.action(.save)));
-    }
-    try t.expectEqual(empty_before, try empty_model.id());
-    try t.expectEqual(@as(usize, 0), empty_model.undo_stack.items.len);
+    // Moving the cap keeps the selection and the firmware.
+    _ = try owner.request(&model, try dispatch.Request.fromCombo(.{ .move = .{ .index = index, .cap = .{ .x = 300, .y = 500 } } }, &model));
+    try t.expectEqual(@as(?project.ComboCap, .{ .x = 300, .y = 500 }), model.document().combos[index].cap);
+    try t.expectEqual(@as(?usize, index), model.selectedCombo());
+
+    // Selecting a key ends the combo selection, and the session follows.
+    _ = try owner.request(&model, dispatch.Request.fromKey(try desktop.key_selection.Action.capture(&model, 2, false)));
+    try t.expectEqual(@as(?usize, null), model.selectedCombo());
+    try owner.sync(&model);
+    try t.expectEqual(@as(?usize, null), owner.inspector.combo);
+    try t.expectEqual(model.document().key_ids.len, owner.inspector.drafts.len);
+
+    _ = try owner.request(&model, try dispatch.Request.fromCombo(.{ .select = index }, &model));
+    _ = try owner.request(&model, try dispatch.Request.fromCombo(.{ .delete = index }, &model));
+    try t.expectEqual(before, model.document().combos.len);
+    try t.expectEqual(@as(?usize, null), model.selectedCombo());
+    try t.expectEqual(history + 4, model.undo_stack.items.len);
 }
 
 test "encoder slots alternate clockwise and counter-clockwise per knob" {

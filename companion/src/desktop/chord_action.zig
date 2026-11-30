@@ -10,6 +10,9 @@ pub fn selectionDigest(model: *const Model) [32]u8 {
     var primary: [8]u8 = undefined;
     std.mem.writeInt(u64, &primary, model.primary, .little);
     hash.update(&primary);
+    // The selected combo, or a value no index takes.
+    std.mem.writeInt(u64, &primary, if (model.selectedCombo()) |index| index else std.math.maxInt(u64), .little);
+    hash.update(&primary);
     return hash.finalResult();
 }
 

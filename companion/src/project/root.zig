@@ -80,6 +80,20 @@ pub const Combo = struct {
     timeout: model.TimeSpan,
     action: Action,
     timeout_variable: ?VariableId = null,
+    /// Where the editor draws the combo's keycap. Null anchors it on the gap
+    /// between its trigger keys. Editor metadata: lowering, firmware identity
+    /// and the generated keymap ignore it.
+    cap: ?ComboCap = null,
+};
+
+/// The centre of a combo keycap dragged away from its trigger keys, in
+/// hundredths of a key unit of the board geometry.
+pub const ComboCap = struct {
+    x: i32,
+    y: i32,
+
+    /// Positions further out than this many key units are refused.
+    pub const reach = 1000;
 };
 
 pub const Source = struct { path: []const u8, digest: [32]u8 };
@@ -210,6 +224,7 @@ fn unsetLater(line: []const u8) bool {
         ".initial_delay_variable = null,",
         ".repeat_interval_variable = null,",
         ".timeout_variable = null,",
+        ".cap = null,",
         ".variables = .{},",
     };
     const trimmed = std.mem.trim(u8, line, " ");
@@ -384,6 +399,8 @@ pub fn validate(doc: Document, board: Board) !void {
         const second = try keyIndex(doc, combo.key_ids[1]);
         if (first == second or combo.timeout.ms == 0) return error.InvalidCombo;
         try variables.checkBinding(doc, combo.timeout_variable, combo.timeout.ms);
+        if (combo.cap) |cap| if (@abs(cap.x) > ComboCap.reach * 100 or @abs(cap.y) > ComboCap.reach * 100)
+            return error.InvalidCombo;
         _ = try layerIndex(doc, combo.layer_id);
         _ = try lowerAction(doc, combo.action);
         for (doc.combos[0..index]) |earlier| {

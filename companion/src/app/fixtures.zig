@@ -531,10 +531,11 @@ fn findFirstNonAlpha(session: *const desktop.practice.Session) ?usize {
     return null;
 }
 
-/// The drawers fixture shows the combo, callback and encoder drawers, each in
-/// the dark and then the light theme for four frames. Combos and callbacks use
-/// the Keycaprio 0.7 default; encoders use the first board with encoder slots.
-/// A replaced project closes popups, so drawers open one frame after it.
+/// The drawers fixture shows combos in the keymap, then the callback and
+/// encoder drawers, each in the dark and then the light theme for four
+/// frames. Combos and callbacks use the Keycaprio 0.7 default; encoders use
+/// the first board with encoder slots. A replaced project closes popups, so
+/// drawers open one frame after it.
 fn showDrawer(app: *App) !void {
     const scene = app.count / 4;
     if (scene >= 6 or scene % 2 == 1) {
@@ -553,6 +554,7 @@ fn showDrawer(app: *App) !void {
         var template = try boards.createDefault(app.gpa, selected);
         defer template.deinit();
         var replacement = try desktop.model.Model.init(app.gpa, selected.board, template.snapshot);
+        if (scene == 0) try arrangeCombos(&replacement, selected.entry.geometry);
         std.mem.swap(desktop.model.Model, &app.model, &replacement);
         replacement.deinit();
         app.owner_generation += 1;
@@ -562,9 +564,9 @@ fn showDrawer(app: *App) !void {
     const view = &app.view;
     switch (scene) {
         0 => {
-            // Opening selects the first combo, as the Combos segment does.
-            view.combo = try desktop.combo_editor.Session.init(&app.model);
-            view.modal = .combo;
+            // The selected combo's tap editor, opened from its cap.
+            view.key_editor.open = .tap;
+            view.key_editor.layer = app.model.layer;
         },
         2 => view.modal = .callback,
         else => {
@@ -574,6 +576,38 @@ fn showDrawer(app: *App) !void {
             view.modal = .encoders;
         },
     }
+}
+
+/// Shows the layer of the first combo with that combo selected, and drags
+/// the layer's last combo free, into the middle between the board's halves.
+fn arrangeCombos(model: *desktop.model.Model, geometry: anytype) !void {
+    const doc = model.document();
+    if (doc.combos.len == 0) return error.NoCombos;
+    const layer = doc.combos[0].layer_id;
+    for (doc.layers, 0..) |entry, index| if (entry.id == layer) {
+        model.layer = index;
+    };
+    var last: usize = 0;
+    for (doc.combos, 0..) |combo, index| if (combo.layer_id == layer) {
+        last = index;
+    };
+    if (last != 0) if (desktop.combo_edit.keys(doc, last)) |pair| {
+        var gap_y: f32 = 0;
+        var left: f32 = std.math.inf(f32);
+        var right: f32 = -std.math.inf(f32);
+        for (geometry) |item| {
+            left = @min(left, item.x);
+            right = @max(right, item.x + item.width);
+            for (pair) |key| if (item.key_index == key) {
+                gap_y += (item.y + item.height / 2) / 2;
+            };
+        }
+        try desktop.combo_edit.dispatch(model, .{ .move = .{ .index = last, .cap = .{
+            .x = @intFromFloat(@round((left + right) / 2 * 100)),
+            .y = @intFromFloat(@round((gap_y + 0.6) * 100)),
+        } } });
+    };
+    try desktop.combo_edit.dispatch(model, .{ .select = 0 });
 }
 
 /// The variables gallery renders 7 scenes for 4 frames each:
@@ -593,7 +627,6 @@ fn showVariables(app: *App) !void {
     view.toolbar.light = false;
     view.key_editor.open = null;
     view.modal = .none;
-    view.combo = null;
     app.window.focusWidget(null, null, null);
     const doc = app.model.document();
     if (scene == 0) {
@@ -634,9 +667,20 @@ fn showVariables(app: *App) !void {
             view.key_editor.layer = 0;
         },
         5 => {
-            view.combo = try desktop.combo_editor.Session.init(&app.model);
-            view.combo.?.new();
-            view.modal = .combo;
+            // A new combo of two keys that have none yet on the base layer.
+            app.model.layer = 0;
+            const count = doc.key_ids.len;
+            const pair: [2]usize = found: for (0..count) |first| {
+                for (first + 1..count) |second| {
+                    var taken = false;
+                    for (doc.combos, 0..) |combo, index| if (combo.layer_id == doc.layers[0].id) {
+                        const keys = desktop.combo_edit.keys(doc, index) orelse continue;
+                        if ((keys[0] == first and keys[1] == second) or (keys[0] == second and keys[1] == first)) taken = true;
+                    };
+                    if (!taken) break :found .{ first, second };
+                }
+            } else return error.NoFreeComboKeys;
+            try desktop.combo_edit.dispatch(&app.model, .{ .create = pair });
         },
         else => {
             var template = try project.profiles.create(app.gpa, .qwerty);
