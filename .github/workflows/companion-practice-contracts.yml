@@ -47,8 +47,8 @@ jobs:
         run: |
           test "$(zig version)" = 0.17.0
           zig build test-practice test-jobs -Donly=practice -j4 --test-timeout 45s
-      # test-jobs compares the rendered cask with this golden file.
-      - name: Check the golden Homebrew cask with brew style
+      # test-jobs compares the rendered casks with these golden files.
+      - name: Check the golden Homebrew casks with brew style
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"

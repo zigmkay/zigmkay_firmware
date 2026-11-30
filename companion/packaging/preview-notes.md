@@ -6,8 +6,8 @@ flashing requires the application's explicit Flash action.
 Downloads: Apple Silicon and Intel macOS 15 DMGs, Windows 11 x86_64 portable EXE,
 and Linux x86_64 AppImage (glibc 2.35 or later; Ubuntu 22.04 baseline).
 
-On macOS, Homebrew installs the latest stable release's DMG for your Mac and
-checks it against that release's `SHA256SUMS`; it does not carry previews:
+On macOS, Homebrew installs the DMG for your Mac and checks it against
+`SHA256SUMS`:
 
 ```sh
 brew install --cask zigmkay/tap/zigmkay
