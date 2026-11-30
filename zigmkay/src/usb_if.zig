@@ -2,7 +2,9 @@ const std = @import("std");
 const microzig = @import("microzig");
 
 const rp2xxx = microzig.hal;
+const peripherals = microzig.chip.peripherals;
 const usb = microzig.core.usb;
+const housekeeping = @import("usb_housekeeping.zig");
 const USB_Device = rp2xxx.usb.Polled(.{});
 
 pub const HID_KeymodifierCodes = enum(u8) {
@@ -246,12 +248,32 @@ pub const ControllerType = usb.DeviceController(.{
 
 pub var usb_controller: ControllerType = .init;
 
+var initial_data_buffer: []align(64) u8 = undefined;
+
 pub fn init() void {
     usb_device = .init();
+    // EP0 uses a fixed buffer, so this is the whole endpoint buffer pool.
+    initial_data_buffer = usb_device.data_buffer;
 }
 
+const EndpointControlMmio = microzig.mmio.Mmio(@TypeOf(peripherals.USB_DPRAM.EP1_IN_CONTROL).underlying_type);
+const endpoint_control: *volatile [30]EndpointControlMmio = @ptrCast(&peripherals.USB_DPRAM.EP1_IN_CONTROL);
+
+const BufferControlMmio = microzig.mmio.Mmio(@TypeOf(peripherals.USB_DPRAM.EP0_IN_BUFFER_CONTROL).underlying_type);
+const buffer_control: *volatile [32]BufferControlMmio = @ptrCast(&peripherals.USB_DPRAM.EP0_IN_BUFFER_CONTROL);
+
 pub fn poll() void {
+    if (peripherals.USB.INTS.read().BUS_RESET != 0) {
+        housekeeping.resetNonControlEndpoints(
+            endpoint_control,
+            buffer_control,
+            &peripherals.USB.BUFF_STATUS.raw,
+            &usb_device.data_buffer,
+            initial_data_buffer,
+        );
+    }
     usb_device.poll(&usb_controller);
+    if (usb_controller.drivers()) |drivers| housekeeping.drainUnusedOutReports(drivers);
 }
 
 /// Dispatches a keyboard report over the first HID interface

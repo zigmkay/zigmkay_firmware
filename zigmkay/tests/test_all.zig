@@ -36,4 +36,5 @@ test {
     _ = @import("test_processing_tap_hold.zig");
     _ = @import("test_split_protocol_send_receive_message.zig");
     _ = @import("test_split_protocol_serialization.zig");
+    _ = @import("test_usb_housekeeping.zig");
 }
