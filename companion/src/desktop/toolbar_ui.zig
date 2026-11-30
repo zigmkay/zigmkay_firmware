@@ -61,6 +61,10 @@ pub const View = struct {
     renaming: bool = false,
     rename_frames: u8 = 0,
     rename: [129]u8 = @splat(0),
+    /// The editor settings popover under the gear is open.
+    settings_open: bool = false,
+    /// Combo leader lines are drawn behind the keys instead of over them.
+    combo_lines_behind: bool = false,
 };
 
 /// Captures `intent` when `clicked`, unless an earlier control already requested one.
@@ -69,7 +73,8 @@ fn offer(result: *?dispatch.Request, model: *const desktop.model.Model, clicked:
 }
 
 /// The head reads Keyboard › Layout, then the order of work: build, flash.
-/// Saving is automatic; undo, redo and the theme sit at the right edge.
+/// Saving is automatic; undo, redo, the theme and the editor settings sit at
+/// the right edge.
 pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame) !?dispatch.Request {
     const theme = ui.Theme.get(view.light);
     const icons = ui.control_icons;
@@ -97,7 +102,9 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame) !?disp
     flowArrow(theme, 952);
     const flash = flowButton(theme, state.flash, "firmware.inspect", .{ .x = 972, .y = 14, .w = 132, .h = 36 }, &view.flash_motion, motion);
     if (flash and state.flash.style == .working) view.details_open = true else try offer(&result, model, flash, .flash);
-    const right = width - 16;
+    const gear: dvui.Rect = .{ .x = width - 16 - 36, .y = 14, .w = 36, .h = 36 };
+    if (ui.iconButton(theme, icons.settings, "", "editor.settings", gear, false)) view.settings_open = !view.settings_open;
+    const right = gear.x - 6;
     const undo = ui.iconButtonEnabled(theme, icons.undo, "", "edit.undo", .{ .x = right - 132, .y = 14, .w = 36, .h = 36 }, false, model.undo_stack.items.len != 0);
     try offer(&result, model, undo, .undo);
     const redo = ui.iconButtonEnabled(theme, icons.redo, "", "edit.redo", .{ .x = right - 90, .y = 14, .w = 36, .h = 36 }, false, model.redo_stack.items.len != 0);
@@ -107,8 +114,69 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame) !?disp
         view.light = !view.light;
     }
     drawActivity(view, theme, frame, width, motion);
+    drawSettings(view, theme, gear.x + gear.w, gear.y + gear.h + 6);
     motion.schedule(state, view);
     return result;
+}
+
+const settings_width: f32 = 300;
+const settings_head: f32 = 43;
+const settings_height: f32 = settings_head + 12 + 23 + 28 + 10 + 34 + 14;
+
+/// The editor settings popover, its right edge at `right`, like the Tutor's.
+/// It holds view preferences that are still being tried out.
+fn drawSettings(view: *View, theme: ui.Theme, right: f32, top: f32) void {
+    if (!view.settings_open) return;
+    const screen = dvui.windowRect();
+    const x = std.math.clamp(right - settings_width, 12.0, @max(12.0, screen.w - settings_width - 12.0));
+    var stored: dvui.Rect = .{ .x = x, .y = top, .w = settings_width, .h = settings_height };
+    var window = dvui.floatingWindow(@src(), .{ .modal = false, .open_flag = &view.settings_open, .rect = &stored, .resize = .none }, ui.frameOptions(theme.panel, 10, "editor.settings.popover"));
+    defer window.deinit();
+    defer ui.frameBorder(theme, settings_width, settings_height, 10);
+    const pad: f32 = 16;
+    const inner = settings_width - 2 * pad;
+    dvui.labelNoFmt(@src(), "Editor settings", .{ .align_x = 0, .align_y = 0.5 }, .{
+        .rect = .{ .x = pad, .y = 11, .w = inner - 30, .h = 22 },
+        .font = ui.editorFont("Editor settings", 15).withWeight(.bold),
+        .color_text = .{ .color = theme.text },
+        .padding = .{},
+        .margin = .{},
+    });
+    if (ui.iconButton(theme, ui.control_icons.remove, "", "editor.settings.close", .{ .x = settings_width - 38, .y = 9, .w = 26, .h = 26 }, false))
+        view.settings_open = false;
+    ui.divider(theme, .{ .x = 0, .y = settings_head - 1, .w = settings_width, .h = 1 }, 0xe5e0);
+    var y = settings_head + 12;
+    var muted = theme;
+    muted.text = theme.muted;
+    ui.label(muted, "Combo lines", .{ .x = pad, .y = y, .w = inner, .h = 18 }, 13);
+    y += 23;
+    const half = (inner - 4) / 2;
+    const choices = [_]struct { behind: bool, text: []const u8, tag: []const u8 }{
+        .{ .behind = false, .text = "Over keys", .tag = "editor.settings.lines.over" },
+        .{ .behind = true, .text = "Behind keys", .tag = "editor.settings.lines.behind" },
+    };
+    for (choices, 0..) |choice, i| {
+        const r: dvui.Rect = .{ .x = pad + @as(f32, @floatFromInt(i)) * (half + 4), .y = y, .w = half, .h = 28 };
+        if (pill(theme, choice.text, choice.tag, r, view.combo_lines_behind == choice.behind)) view.combo_lines_behind = choice.behind;
+    }
+    y += 28 + 10;
+    ui.label(muted, "Lines from a moved combo cap to its keys.", .{ .x = pad, .y = y, .w = inner, .h = 17 }, 12);
+    ui.label(muted, "Behind keys, they show only in the gaps.", .{ .x = pad, .y = y + 17, .w = inner, .h = 17 }, 12);
+}
+
+/// One choice of a setting, highlighted while chosen.
+fn pill(theme: ui.Theme, text: []const u8, tag: []const u8, r: dvui.Rect, active: bool) bool {
+    var opts = ui.options(theme, r, 12.5);
+    opts.tag = tag;
+    opts.id_extra = std.hash.Wyhash.hash(0, tag);
+    opts.background = true;
+    opts.border = .all(1);
+    opts.corners = .all(7);
+    opts.padding = .{};
+    opts.color_fill = .{ .color = if (active) ui.mix(theme.panel, theme.accent, 0.24) else theme.control };
+    opts.color_border = .{ .color = if (active) theme.accent else theme.border };
+    opts.color_text = .{ .color = if (active) theme.text else theme.muted };
+    return dvui.button(@src(), text, .{}, opts);
 }
 
 fn undoHint() []const u8 {

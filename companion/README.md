@@ -36,8 +36,9 @@ keyboard icon in the tray.
 - **Combos in the keymap.** Each combo is a keycap of its own, drawn on the
   gap between its two trigger keys, with the same tap and hold halves as a
   key. Click **+ Combo** and two keys to add one; drag a cap away to give it
-  room (leader lines keep it linked to its keys) and drop it back on the gap
-  to anchor it again. Positions are saved with the layout.
+  room (leader lines keep it linked to its keys) and drop it back on the gap,
+  or choose **Reset position**, to anchor it again. Positions are saved with
+  the layout.
 - **Timing variables.** Every timing field (tapping term, autofire start and
   repeat, combo timeout) takes a number or a variable name, as in Onshape. New
   layouts start with `tapping_term`, `autofire_delay`, `autofire_repeat` and

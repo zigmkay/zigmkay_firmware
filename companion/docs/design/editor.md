@@ -115,8 +115,9 @@ two layer colors at least CIE76 ΔE 30 apart.
 Top bar, left to right: the Zigmkay wordmark; the breadcrumb
 **Keyboard › Layout ▾** (the keyboard opens My Keyboards, the layout opens the
 layout menu of screen 11); the save state ("Saved", "Edited", "Saving…" or
-"Save failed"); then the work flow **Build › Flash**; then Undo, Redo and the
-theme toggle. Saving is automatic, so there is no Save button. Export Zig
+"Save failed"); then the work flow **Build › Flash**; then Undo, Redo, the
+theme toggle and a gear that opens the editor settings popover, laid out like
+the Tutor's (view preferences that are still being tried out). Saving is automatic, so there is no Save button. Export Zig
 source moved into the layout menu (screen 12).
 
 Build and Flash show where the work stands (`build_flash_state.zig` derives
@@ -184,16 +185,26 @@ all. A cap has the two halves of a key: the upper half opens the same tap
 popover, the lower half the same hold popover, titled "Combo J + K · layer".
 By default a cap is anchored small (half a key) on the gap between its two
 trigger keys and grows to key size under the pointer, so both halves stay easy
-to hit. Dragging it away detaches it: it is drawn full size, linked to the
-centres of its trigger keys by leader lines. Dropping it within 0.6 keys of the
-gap anchors it again. Drops stay inside the keyboard area. An empty half shows
-**+ Tap** or **+ Hold** on hover, as an empty key does.
+to hit. Dragging it away detaches it: it is drawn full size, linked to its
+trigger keys by leader lines. Dropping it within 0.6 keys of the gap anchors it
+again. Drops stay inside the keyboard area. An empty half shows **+ Tap** or
+**+ Hold** on hover, as an empty key does.
+
+Leader lines aim at the centres of the trigger keys but start where they leave
+a key (outside the selection outline), so they never cover its legends. The
+selected combo's lines are drawn in the combo color, those of other combos
+thin and muted. By default they run over the keys they cross; the editor
+settings (the gear at the right end of the head, like the Tutor's) can draw
+them behind the keys instead, so they show only in the gaps. This setting is
+an experiment for layouts with many combos and is not saved.
 
 - Selecting a combo outlines its trigger keys in the combo color. The strip
   below the keyboard then shows the combo instead of the key: its action as a
   keycap, its trigger keys with **Change**, its layer (choosing another layer
   moves the combo and shows that layer), its timeout as a timing field
-  ("Within", variables allowed) and **Delete**.
+  ("Within", variables allowed), **Reset position** and **Delete**. Reset
+  position anchors a detached cap on its gap again; it is disabled while the
+  cap is anchored.
 - **+ Combo** waits for two key clicks; an empty cap appears on the gap
   between them. **Change** picks two new keys the same way. The strip says
   which key to click; Escape or Cancel ends it, and clicking the first key

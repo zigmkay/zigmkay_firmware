@@ -127,6 +127,8 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
     combo_caps.escape(&view.combos);
     const outlined = try a.alloc(bool, doc.key_ids.len);
     if (view.highlight) |id| p.variables.keysUsing(doc, model.layer, id, outlined) else @memset(outlined, false);
+    // Leader lines run behind the keys or, by default, over them.
+    if (view.combos.lines_behind) combo_caps.drawLines(theme, model, cap_list, placed);
     for (plan) |item| try drawKey(view, model, frame, item, theme, &result);
     for (plan) |item| if (item.placed.key_index < outlined.len and outlined[item.placed.key_index]) {
         const r = ui.rect(item.placed.rect);
@@ -135,9 +137,10 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
         ui.turnedBox(.{ .x = r.x - 3, .y = r.y - 3, .w = r.w + 6, .h = r.h + 6 }, turn, .round(corner), theme.accent.opacity(0), theme.accent, 2.5);
     };
     const selected_combo = model.selectedCombo();
+    if (!view.combos.lines_behind) combo_caps.drawLines(theme, model, cap_list, placed);
     combo_caps.outlineKeys(theme, cap_list, selected_combo, placed);
     combo_caps.outlinePicked(theme, &view.combos, placed);
-    if (combo_caps.draw(theme, model, cap_list, placed, fitted, view.open)) |anchor| view.anchor = anchor;
+    if (combo_caps.draw(theme, model, cap_list, fitted, view.open)) |anchor| view.anchor = anchor;
     combo_caps.remember(&view.combos, model, frame.labels);
     // The combo bar replaces the key strip while a combo is selected or keys
     // are being picked.

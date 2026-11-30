@@ -56,6 +56,7 @@ pub const controls = struct {
     pub const inherit = lucide.@"arrow-down";
     pub const nothing = lucide.ban;
     pub const settings = lucide.settings;
+    pub const reset = lucide.@"rotate-ccw";
 };
 const Entry = struct { name: []const u8, bytes: []const u8 };
 

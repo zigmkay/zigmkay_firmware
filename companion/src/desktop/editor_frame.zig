@@ -163,6 +163,7 @@ fn drawPanels(
     view.keyboard.drag = view.host.drag;
     view.keyboard.open = if (view.modal == .none) view.key_editor.open else null;
     view.keyboard.bar_free = owner.pending == null and owner.close_requested == null;
+    view.keyboard.combos.lines_behind = view.toolbar.combo_lines_behind;
     if (try keyboard.draw(&view.keyboard, model, frame.keyboard, theme)) |action| switch (action) {
         .select => |selected| if (requests.request == null) {
             requests.request = dispatch.Request.fromKey(selected);

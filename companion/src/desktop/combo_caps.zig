@@ -24,6 +24,27 @@ pub fn gap(first: Rect, second: Rect) Point {
     return .{ .x = (a.x + b.x) / 2, .y = (a.y + b.y) / 2 };
 }
 
+/// Where the ray from the key's center toward `toward` leaves the key grown by
+/// `grow` on each side, taking the key's rotation into account. Null when
+/// `toward` lies inside it.
+pub fn keyEdge(place: physical_view.Placement, toward: Point, grow: f32) ?Point {
+    const middle = center(place.rect);
+    const dx = toward.x - middle.x;
+    const dy = toward.y - middle.y;
+    // The direction in the key's own, unrotated frame.
+    const cos = @cos(place.rotation);
+    const sin = @sin(place.rotation);
+    const lx = dx * cos + dy * sin;
+    const ly = -dx * sin + dy * cos;
+    const half_w = place.rect.w / 2 + grow;
+    const half_h = place.rect.h / 2 + grow;
+    const tx = if (lx != 0) half_w / @abs(lx) else std.math.inf(f32);
+    const ty = if (ly != 0) half_h / @abs(ly) else std.math.inf(f32);
+    const scale = @min(tx, ty);
+    if (!(scale < 1)) return null;
+    return .{ .x = middle.x + dx * scale, .y = middle.y + dy * scale };
+}
+
 /// A stored cap position on the canvas.
 pub fn toCanvas(cap: p.ComboCap, fitted: physical_view.Fit) Point {
     return .{
@@ -72,4 +93,21 @@ test "caps anchor on the gap, store dragged positions and snap back near the gap
     const far = fromCanvas(.{ .x = 1e9, .y = -1e9 }, fitted);
     try t.expectEqual(p.ComboCap{ .x = p.ComboCap.reach * 100, .y = -p.ComboCap.reach * 100 }, far);
     try t.expectEqual(Rect{ .x = 60, .y = 25, .w = 20, .h = 20 }, square(anchor, 20));
+}
+
+test "a leader line starts where it leaves the key" {
+    const t = std.testing;
+    const place: physical_view.Placement = .{ .id = 0, .key_index = 0, .rect = .{ .x = 0, .y = 0, .w = 40, .h = 40 }, .rotation = 0 };
+    const right = keyEdge(place, .{ .x = 120, .y = 20 }, 0).?;
+    try t.expectApproxEqAbs(@as(f32, 40), right.x, 0.001);
+    try t.expectApproxEqAbs(@as(f32, 20), right.y, 0.001);
+    const grown = keyEdge(place, .{ .x = 20, .y = -80 }, 4.5).?;
+    try t.expectApproxEqAbs(@as(f32, 20), grown.x, 0.001);
+    try t.expectApproxEqAbs(@as(f32, -4.5), grown.y, 0.001);
+    // A turned key: a quarter turn swaps its width and height.
+    const turned: physical_view.Placement = .{ .id = 0, .key_index = 0, .rect = .{ .x = 0, .y = 0, .w = 60, .h = 20 }, .rotation = std.math.pi / 2.0 };
+    const up = keyEdge(turned, .{ .x = 30, .y = -100 }, 0).?;
+    try t.expectApproxEqAbs(@as(f32, -20), up.y, 0.01);
+    // No line when the cap covers the key's center area.
+    try t.expectEqual(@as(?Point, null), keyEdge(place, .{ .x = 25, .y = 25 }, 0));
 }

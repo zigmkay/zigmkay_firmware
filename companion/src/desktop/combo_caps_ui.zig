@@ -3,10 +3,13 @@
 //! open the key editor's popovers. An anchored cap sits small on the gap
 //! between its two trigger keys and grows to key size under the pointer;
 //! dragging it away detaches it, drawn full size and linked to its keys by
-//! leader lines. Dropping it back near the gap anchors it again.
+//! leader lines. Dropping it back near the gap anchors it again, and the
+//! selection bar's Reset position does the same.
 //!
 //! The canvas handles a cap's pointer events before the keys below it see
-//! them, and draws the caps after the keys.
+//! them, and draws the caps after the keys. Leader lines run over the keys or,
+//! as an editor setting, behind them; either way they start at the edge of a
+//! trigger key so its legends stay readable.
 const std = @import("std");
 const dvui = @import("dvui");
 const desktop = @import("desktop-core");
@@ -28,6 +31,8 @@ pub const View = struct {
     drag: ?Drag = null,
     /// Legends of the selected combo's trigger keys this frame.
     title: ?[2][]const u8 = null,
+    /// Leader lines are drawn before the keys, so they show only in the gaps.
+    lines_behind: bool = false,
 };
 
 pub const Picking = struct {
@@ -218,21 +223,32 @@ pub fn outlineKeys(theme: ui.Theme, list: []const Cap, selected: ?usize, placed:
     };
 }
 
-/// Leader lines of detached caps, then every cap. `open` is the half whose
-/// editor is open on the selected combo. Returns the selected cap's screen
-/// rectangle, where the editor is anchored.
+/// Leader lines of detached caps. The selected combo's lines are drawn in its
+/// color, the others muted. Each line aims at its key's center but starts
+/// where it leaves the key, outside the selection outline.
+pub fn drawLines(theme: ui.Theme, model: *const desktop.model.Model, list: []const Cap, placed: []const ?desktop.physical_view.Placement) void {
+    const selected = model.selectedCombo();
+    for (list) |cap| if (cap.detached) {
+        const chosen = selected == cap.index;
+        for (cap.keys) |key| if (placed[key]) |place| {
+            const target = cap.rect.center();
+            // The selection outline lies 3 points out and is 2.5 wide.
+            const start = caps.keyEdge(place, .{ .x = target.x, .y = target.y }, if (chosen) 4.5 else 0) orelse continue;
+            leader(theme, .{ .x = target.x, .y = target.y }, start, chosen);
+        };
+    };
+}
+
+/// Every cap. `open` is the half whose editor is open on the selected combo.
+/// Returns the selected cap's screen rectangle, where the editor is anchored.
 pub fn draw(
     theme: ui.Theme,
     model: *const desktop.model.Model,
     list: []const Cap,
-    placed: []const ?desktop.physical_view.Placement,
     fitted: desktop.physical_view.Fit,
     open: ?Part,
 ) ?dvui.Rect.Physical {
     const selected = model.selectedCombo();
-    for (list) |cap| if (cap.detached) {
-        for (cap.keys) |key| if (placed[key]) |place| leader(theme, cap, caps.center(place.rect), selected == cap.index);
-    };
     var anchor: ?dvui.Rect.Physical = null;
     const doc = model.document();
     for (list) |cap| {
@@ -243,20 +259,16 @@ pub fn draw(
     return anchor;
 }
 
-fn leader(theme: ui.Theme, cap: Cap, key: caps.Point, chosen: bool) void {
+fn leader(theme: ui.Theme, cap: caps.Point, key: caps.Point, chosen: bool) void {
     const parent = dvui.parentGet().screenRectScale(.{});
-    const from = parent.pointToPhysical(cap.rect.center());
+    const from = parent.pointToPhysical(.{ .x = cap.x, .y = cap.y });
     const to = parent.pointToPhysical(.{ .x = key.x, .y = key.y });
-    const color = tint(theme).opacity(if (chosen) 0.95 else 0.7);
+    const color = tint(theme).opacity(if (chosen) 0.95 else 0.4);
     var line: dvui.Path.Builder = .init(dvui.currentWindow().lifo());
     defer line.deinit();
     line.addPoint(from);
     line.addPoint(to);
-    line.build().stroke(.{ .thickness = @as(f32, if (chosen) 2 else 1.5) * parent.s, .color = .{ .color = color } });
-    var dot: dvui.Path.Builder = .init(dvui.currentWindow().lifo());
-    defer dot.deinit();
-    dot.addArc(to, 3 * parent.s, std.math.pi * 2, 0, false);
-    dot.build().fillConvex(.{ .color = .{ .color = tint(theme) } });
+    line.build().stroke(.{ .thickness = @as(f32, if (chosen) 2 else 1.25) * parent.s, .color = .{ .color = color } });
 }
 
 /// One cap: its face, its legends, and on hover what an empty half adds.
@@ -430,7 +442,8 @@ fn named(labels: *const desktop.label_cache.LabelCache, model: *const desktop.mo
 }
 
 /// While picking: what to click and a Cancel button. Otherwise, for the
-/// selected combo: its keys with Change, its layer, its timeout and Delete.
+/// selected combo: its keys with Change, its layer, its timeout, Reset
+/// position and Delete.
 /// `bounds` is the strip in panel coordinates.
 pub fn bar(
     view: *View,
@@ -563,7 +576,9 @@ pub fn bar(
     ui.label(muted, "Within", .{ .x = x, .y = row + 14, .w = 50, .h = 18 }, 12);
     x += 52;
     const delete_w: f32 = 104;
-    const field_w = @min(@as(f32, 230), bounds.x + bounds.w - delete_w - 16 - x);
+    const reset_w: f32 = 148;
+    const reset_x = bounds.x + bounds.w - delete_w - 8 - reset_w;
+    const field_w = @min(@as(f32, 230), reset_x - 16 - x);
     if (field_w >= 120) if (timing_field.draw(theme, .{
         .tag = "combo.timeout",
         .rect = .{ .x = x, .y = row + 4, .w = field_w, .h = 36 },
@@ -575,6 +590,9 @@ pub fn bar(
             .create => |created| .{ .timeout = .{ .index = index, .timing = .{ .ms = created.ms }, .created = created } },
         };
     };
+    // A detached cap goes back onto the gap between its keys.
+    if (ui.iconButtonEnabled(theme, ui.control_icons.reset, "Reset position", "combo.reset", .{ .x = reset_x, .y = row + 4, .w = reset_w, .h = 36 }, false, combo.cap != null) and result == null)
+        result = .{ .move = .{ .index = index, .cap = null } };
     if (ui.dangerButton(theme, ui.control_icons.delete, "Delete", "combo.delete", .{ .x = bounds.x + bounds.w - delete_w, .y = row + 4, .w = delete_w, .h = 36 }) and result == null)
         result = .{ .delete = index };
     return result;
