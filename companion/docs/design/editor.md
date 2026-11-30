@@ -117,8 +117,9 @@ Top bar, left to right: the Zigmkay wordmark; the breadcrumb
 layout menu of screen 11); the save state ("Saved", "Edited", "Saving…" or
 "Save failed"); then the work flow **Build › Flash**; then Undo, Redo, the
 theme toggle and a gear that opens the editor settings popover, laid out like
-the Tutor's (view preferences that are still being tried out). Saving is automatic, so there is no Save button. Export Zig
-source moved into the layout menu (screen 12).
+the Tutor's (view preferences that are still being tried out). Saving is
+automatic, so there is no Save button. Export Zig source moved into the layout
+menu (screen 12).
 
 Build and Flash show where the work stands (`build_flash_state.zig` derives
 it, `toolbar_ui.zig` draws it). At rest both are plain `control` buttons. The
@@ -191,7 +192,8 @@ again. Drops stay inside the keyboard area. An empty half shows **+ Tap** or
 **+ Hold** on hover, as an empty key does.
 
 Leader lines aim at the centres of the trigger keys but start where they leave
-a key (outside the selection outline), so they never cover its legends. The
+a key (outside its outline, if it has one), so they do not cover the legends of
+the keys they link; in front of the keys they can still cross other keys. The
 selected combo's lines are drawn in the combo color, those of other combos
 thin and muted. By default they run over the keys they cross; the editor
 settings (the gear at the right end of the head, like the Tutor's) can draw

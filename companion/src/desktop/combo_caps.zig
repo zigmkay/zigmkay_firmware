@@ -108,6 +108,14 @@ test "a leader line starts where it leaves the key" {
     const turned: physical_view.Placement = .{ .id = 0, .key_index = 0, .rect = .{ .x = 0, .y = 0, .w = 60, .h = 20 }, .rotation = std.math.pi / 2.0 };
     const up = keyEdge(turned, .{ .x = 30, .y = -100 }, 0).?;
     try t.expectApproxEqAbs(@as(f32, -20), up.y, 0.01);
+    // At 30 degrees the sign of the turn matters: a 60x20 key turned clockwise
+    // (y points down) reaches further to the lower right than to the upper right.
+    const tilted: physical_view.Placement = .{ .id = 0, .key_index = 0, .rect = .{ .x = 0, .y = 0, .w = 60, .h = 20 }, .rotation = std.math.pi / 6.0 };
+    const along = keyEdge(tilted, .{ .x = 30 + 100 * @cos(std.math.pi / 6.0), .y = 10 + 100 * @sin(std.math.pi / 6.0) }, 0).?;
+    try t.expectApproxEqAbs(@as(f32, 30 + 30 * @cos(std.math.pi / 6.0)), along.x, 0.01);
+    try t.expectApproxEqAbs(@as(f32, 10 + 30 * @sin(std.math.pi / 6.0)), along.y, 0.01);
+    const across = keyEdge(tilted, .{ .x = 30 + 100 * @cos(-std.math.pi / 6.0), .y = 10 + 100 * @sin(-std.math.pi / 6.0) }, 0).?;
+    try t.expect(@abs(across.x - 30) < 30 * @cos(std.math.pi / 6.0) - 5);
     // No line when the cap covers the key's center area.
     try t.expectEqual(@as(?Point, null), keyEdge(place, .{ .x = 25, .y = 25 }, 0));
 }

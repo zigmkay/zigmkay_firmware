@@ -103,7 +103,14 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame) !?disp
     const flash = flowButton(theme, state.flash, "firmware.inspect", .{ .x = 972, .y = 14, .w = 132, .h = 36 }, &view.flash_motion, motion);
     if (flash and state.flash.style == .working) view.details_open = true else try offer(&result, model, flash, .flash);
     const gear: dvui.Rect = .{ .x = width - 16 - 36, .y = 14, .w = 36, .h = 36 };
-    if (ui.iconButton(theme, icons.settings, "", "editor.settings", gear, false)) view.settings_open = !view.settings_open;
+    // The settings popover and Details share the corner: one closes the other.
+    if (ui.iconButton(theme, icons.settings, "", "editor.settings", gear, false)) {
+        view.settings_open = !view.settings_open;
+        if (view.settings_open) {
+            view.details_open = false;
+            view.menu_open = false;
+        }
+    }
     const right = gear.x - 6;
     const undo = ui.iconButtonEnabled(theme, icons.undo, "", "edit.undo", .{ .x = right - 132, .y = 14, .w = 36, .h = 36 }, false, model.undo_stack.items.len != 0);
     try offer(&result, model, undo, .undo);
@@ -127,6 +134,15 @@ const settings_height: f32 = settings_head + 12 + 23 + 28 + 10 + 34 + 14;
 /// It holds view preferences that are still being tried out.
 fn drawSettings(view: *View, theme: ui.Theme, right: f32, top: f32) void {
     if (!view.settings_open) return;
+    // Escape closes it before the canvas and the key editor see the key.
+    for (dvui.events()) |*event| switch (event.evt) {
+        .key => |pressed| if (pressed.action == .down and pressed.code == .escape and !event.handled) {
+            event.handle(@src(), dvui.parentGet().data());
+            view.settings_open = false;
+            return;
+        },
+        else => {},
+    };
     const screen = dvui.windowRect();
     const x = std.math.clamp(right - settings_width, 12.0, @max(12.0, screen.w - settings_width - 12.0));
     var stored: dvui.Rect = .{ .x = x, .y = top, .w = settings_width, .h = settings_height };
@@ -510,6 +526,7 @@ fn drawActivity(view: *View, theme: ui.Theme, frame: Frame, width: f32, clock: C
     _ = dvui.checkbox(@src(), &view.auto_build, "Auto-build", auto_options);
     if (ui.iconButton(theme, if (view.details_open) null else ui.control_icons.expand, "Details", "editor.activity.details", .{ .x = row_width - 92, .y = 5, .w = 92, .h = 26 }, false)) {
         view.details_open = !view.details_open;
+        if (view.details_open) view.settings_open = false;
     }
     if (view.details_open) drawDetails(view, theme, frame, state, clock);
 }

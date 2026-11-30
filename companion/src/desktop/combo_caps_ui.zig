@@ -225,15 +225,27 @@ pub fn outlineKeys(theme: ui.Theme, list: []const Cap, selected: ?usize, placed:
 
 /// Leader lines of detached caps. The selected combo's lines are drawn in its
 /// color, the others muted. Each line aims at its key's center but starts
-/// where it leaves the key, outside the selection outline.
-pub fn drawLines(theme: ui.Theme, model: *const desktop.model.Model, list: []const Cap, placed: []const ?desktop.physical_view.Placement) void {
+/// where it leaves the key, outside any outline: the selected combo's, or
+/// `outlined`, the keys using a highlighted variable.
+pub fn drawLines(
+    theme: ui.Theme,
+    model: *const desktop.model.Model,
+    list: []const Cap,
+    placed: []const ?desktop.physical_view.Placement,
+    outlined: []const bool,
+) void {
     const selected = model.selectedCombo();
+    var trigger: [2]?usize = .{ null, null };
+    if (selected) |index| for (list) |cap| if (cap.index == index) {
+        trigger = .{ cap.keys[0], cap.keys[1] };
+    };
     for (list) |cap| if (cap.detached) {
         const chosen = selected == cap.index;
         for (cap.keys) |key| if (placed[key]) |place| {
             const target = cap.rect.center();
-            // The selection outline lies 3 points out and is 2.5 wide.
-            const start = caps.keyEdge(place, .{ .x = target.x, .y = target.y }, if (chosen) 4.5 else 0) orelse continue;
+            // Outlines lie 3 points out and are 2.5 wide.
+            const framed = trigger[0] == key or trigger[1] == key or (key < outlined.len and outlined[key]);
+            const start = caps.keyEdge(place, .{ .x = target.x, .y = target.y }, if (framed) 4.5 else 0) orelse continue;
             leader(theme, .{ .x = target.x, .y = target.y }, start, chosen);
         };
     };
@@ -576,8 +588,11 @@ pub fn bar(
     ui.label(muted, "Within", .{ .x = x, .y = row + 14, .w = 50, .h = 18 }, 12);
     x += 52;
     const delete_w: f32 = 104;
-    const reset_w: f32 = 148;
-    const reset_x = bounds.x + bounds.w - delete_w - 8 - reset_w;
+    // Reset position gives up its label before the timeout field gives way.
+    const right = bounds.x + bounds.w - delete_w - 8;
+    const labelled = right - 148 - 16 - x >= 120;
+    const reset_w: f32 = if (labelled) 148 else 40;
+    const reset_x = right - reset_w;
     const field_w = @min(@as(f32, 230), reset_x - 16 - x);
     if (field_w >= 120) if (timing_field.draw(theme, .{
         .tag = "combo.timeout",
@@ -591,7 +606,7 @@ pub fn bar(
         };
     };
     // A detached cap goes back onto the gap between its keys.
-    if (ui.iconButtonEnabled(theme, ui.control_icons.reset, "Reset position", "combo.reset", .{ .x = reset_x, .y = row + 4, .w = reset_w, .h = 36 }, false, combo.cap != null) and result == null)
+    if (ui.iconButtonEnabled(theme, ui.control_icons.reset, if (labelled) "Reset position" else "", "combo.reset", .{ .x = reset_x, .y = row + 4, .w = reset_w, .h = 36 }, false, combo.cap != null) and result == null)
         result = .{ .move = .{ .index = index, .cap = null } };
     if (ui.dangerButton(theme, ui.control_icons.delete, "Delete", "combo.delete", .{ .x = bounds.x + bounds.w - delete_w, .y = row + 4, .w = delete_w, .h = 36 }) and result == null)
         result = .{ .delete = index };

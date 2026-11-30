@@ -136,7 +136,10 @@ pub fn draw(view: *View, owner: *dispatch.State, model: *desktop.model.Model, fr
         try owner.request(model, captured)
     else
         dispatch.Effect.none;
-    if (requests.opened) |part| key_editor.open(&view.key_editor, part, model.layer);
+    if (requests.opened) |part| {
+        key_editor.open(&view.key_editor, part, model.layer);
+        view.toolbar.settings_open = false;
+    }
     if (effect == .open and try openModal(view, model, effect.open)) return none;
     return .{ .effect = effect };
 }
