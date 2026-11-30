@@ -182,7 +182,8 @@ Without the secret the job only leaves a notice. The repository variable
 `HOMEBREW_TAP_REPOSITORY` names another tap repository. Preview releases only
 leave a notice. To retry, or for a release published from a tag
 pushed by hand, run Companion Homebrew cask from the Actions tab with the
-release tag, for example `companion-v0.3.1`.
+release tag, for example `companion-v0.3.2`. Only the latest release passes:
+`brew audit --strict` fails a cask older than the version livecheck finds.
 
 To set up the tap once:
 
