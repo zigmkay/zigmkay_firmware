@@ -112,6 +112,8 @@ not notarized, so macOS blocks its first launch: open it once, then choose
 **Open Anyway** in System Settings > Privacy & Security.
 `brew uninstall --cask --zap zigmkay` also removes its preferences and caches;
 your keyboard projects stay in `~/Library/Application Support/zigmkay/data`.
+Preview releases come from the `zigmkay/tap/zigmkay@preview` cask instead,
+which replaces the stable one.
 Downloads for every platform are on the
 [releases page](https://github.com/zigmkay/zigmkay_firmware/releases).
 

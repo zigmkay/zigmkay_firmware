@@ -4,8 +4,8 @@ name: Companion Homebrew cask
 # published companion release. Release Companion calls it after publishing;
 # run it by hand to retry or to add a release published without it. Without
 # the HOMEBREW_TAP_TOKEN secret (a token that may push branches and open pull
-# requests on the tap) it only leaves a notice. Preview releases update only a
-# zigmkay@preview cask that the tap already carries. See
+# requests on the tap) it only leaves a notice. Stable releases update the
+# zigmkay cask and preview releases the zigmkay@preview cask. See
 # companion/docs/preview-releases.md.
 
 on:
@@ -96,10 +96,6 @@ jobs:
           channel=()
           token=zigmkay
           if [[ "$version" == *-preview.* ]]; then
-            if [ ! -f "tap/Casks/zigmkay@preview.rb" ]; then
-              echo "::notice::${TAP_REPOSITORY} has no zigmkay@preview cask; preview ${version} was not added to it."
-              exit 0
-            fi
             channel=(--preview)
             token=zigmkay@preview
           fi

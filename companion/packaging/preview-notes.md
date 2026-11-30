@@ -14,7 +14,9 @@ brew install --cask zigmkay/tap/zigmkay
 brew upgrade --cask zigmkay
 ```
 
-A new release reaches the tap once its cask pull request on
+Preview releases have their own cask, `zigmkay/tap/zigmkay@preview`; it replaces
+the stable cask rather than installing beside it. A new release reaches the tap
+once its cask pull request on
 [zigmkay/homebrew-tap](https://github.com/zigmkay/homebrew-tap) is merged.
 
 macOS may block an unsigned application; use the explicit **Open Anyway** control

@@ -182,12 +182,13 @@ open one. A cask the tap already carries is left alone. The job needs the
 repository secret `HOMEBREW_TAP_TOKEN`: a fine-grained token for the tap
 repository alone, with read and write access to its contents and pull requests.
 Without the secret the job only leaves a notice. The repository variable
-`HOMEBREW_TAP_REPOSITORY` names another tap repository. Preview releases update
-`zigmkay@preview` only when the tap already has `Casks/zigmkay@preview.rb`;
-otherwise they leave a notice. To retry, or for a release published from a tag
+`HOMEBREW_TAP_REPOSITORY` names another tap repository. Preview releases do the
+same for `Casks/zigmkay@preview.rb` on the branch `zigmkay@preview-<version>`.
+To retry, or for a release published from a tag
 pushed by hand, run Companion Homebrew cask from the Actions tab with the
-release tag, for example `companion-v0.3.2`. Only the latest release passes:
-`brew audit --strict` fails a cask older than the version livecheck finds.
+release tag, for example `companion-v0.3.2`. Only the latest release of each
+channel passes: `brew audit --strict` fails a cask older than the version
+livecheck finds.
 
 To set up the tap once:
 
@@ -204,9 +205,10 @@ To set up the tap once:
    zig-out/bin/release homebrew-cask X.Y.Z "$TMPDIR/zigmkay-release/SHA256SUMS" /path/to/homebrew-tap
    ```
 
-4. For a preview channel, commit `Casks/zigmkay@preview.rb` rendered with
-   `--preview` from a preview release in the same way. Users install it with
-   `brew install --cask zigmkay/tap/zigmkay@preview`.
+The first preview release opens the pull request that adds
+`Casks/zigmkay@preview.rb`. Users install previews with
+`brew install --cask zigmkay/tap/zigmkay@preview`; the two casks install the
+same application and conflict with each other.
 
 References: [AppImage concepts](https://docs.appimage.org/introduction/concepts.html),
 [appimagetool](https://github.com/AppImage/appimagetool#usage),
