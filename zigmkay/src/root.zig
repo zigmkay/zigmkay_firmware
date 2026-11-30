@@ -3,6 +3,7 @@ pub const core = @import("core.zig");
 pub const matrix_scanning = @import("matrix_scanning.zig");
 pub const processing = @import("processing.zig");
 pub const usb = @import("usb_command_executor.zig");
+pub const usb_housekeeping = @import("usb_housekeeping.zig");
 pub const encoder_scanning = @import("encoder_scanning.zig");
 pub const macros = @import("macros.zig");
 pub const combo = @import("combo.zig");

@@ -4,6 +4,7 @@ const microzig = @import("microzig");
 const rp2xxx = microzig.hal;
 const peripherals = microzig.chip.peripherals;
 const usb = microzig.core.usb;
+const housekeeping = @import("usb_housekeeping.zig");
 const USB_Device = rp2xxx.usb.Polled(.{});
 
 pub const HID_KeymodifierCodes = enum(u8) {
@@ -247,23 +248,32 @@ pub const ControllerType = usb.DeviceController(.{
 
 pub var usb_controller: ControllerType = .init;
 
+var initial_data_buffer: []align(64) u8 = undefined;
+
 pub fn init() void {
     usb_device = .init();
+    // EP0 uses a fixed buffer, so this is the whole endpoint buffer pool.
+    initial_data_buffer = usb_device.data_buffer;
 }
+
+const EndpointControlMmio = microzig.mmio.Mmio(@TypeOf(peripherals.USB_DPRAM.EP1_IN_CONTROL).underlying_type);
+const endpoint_control: *volatile [30]EndpointControlMmio = @ptrCast(&peripherals.USB_DPRAM.EP1_IN_CONTROL);
 
 const BufferControlMmio = microzig.mmio.Mmio(@TypeOf(peripherals.USB_DPRAM.EP0_IN_BUFFER_CONTROL).underlying_type);
 const buffer_control: *volatile [32]BufferControlMmio = @ptrCast(&peripherals.USB_DPRAM.EP0_IN_BUFFER_CONTROL);
 
 pub fn poll() void {
-    // The HAL does not clear the non-control endpoint buffers on a bus reset. A reset
-    // of an already configured device (host reboot, port reset) would leave them armed
-    // and trip the HAL's AVAILABLE spin-wait and asserts, hanging the keyboard until
-    // it is replugged. Zeroing them restores the power-up state. EP0 is left alone.
     if (peripherals.USB.INTS.read().BUS_RESET != 0) {
-        peripherals.USB.BUFF_STATUS.raw = 0xffff_fffc;
-        for (buffer_control[2..]) |*bc| bc.write_raw(0);
+        housekeeping.resetNonControlEndpoints(
+            endpoint_control,
+            buffer_control,
+            &peripherals.USB.BUFF_STATUS.raw,
+            &usb_device.data_buffer,
+            initial_data_buffer,
+        );
     }
     usb_device.poll(&usb_controller);
+    if (usb_controller.drivers()) |drivers| housekeeping.drainUnusedOutReports(drivers);
 }
 
 /// Dispatches a keyboard report over the first HID interface
@@ -297,16 +307,6 @@ pub fn send_raw_report(report: *const RawHidReport) void {
 pub fn try_send_raw_report(report: *const RawHidReport) bool {
     const drivers = usb_controller.drivers() orelse return false;
     return drivers.rawhid.send_report(report);
-}
-
-/// Reads and discards host-to-device reports (e.g. keyboard LEDs) on the HID interfaces
-/// that have an OUT endpoint but no consumer. Reading re-arms the endpoint; otherwise it
-/// NAKs forever after the first report and the host hangs on suspend.
-pub fn drain_unused_out_reports() void {
-    const drivers = usb_controller.drivers() orelse return;
-    _ = drivers.keyboard.receive_report();
-    _ = drivers.consumer.receive_report();
-    _ = drivers.mouse.receive_report();
 }
 
 /// Returns a report the host sent to the RAWHID interface, if one arrived.
