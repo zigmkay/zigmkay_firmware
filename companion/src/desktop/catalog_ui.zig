@@ -10,7 +10,8 @@ const catalog = desktop.library.catalog;
 
 pub const View = struct {
     family: usize = 0,
-    revision: usize = 0,
+    /// Index into the family's revisions; null selects the newest.
+    revision: ?usize = null,
     filter: Filter = .all,
     search: [64]u8 = @splat(0),
     confirmed: bool = false,
@@ -110,8 +111,8 @@ pub fn draw(view: *View, theme: ui.Theme, light: bool, owned: ?*const desktop.li
     const family = families.first[view.family];
     var storage: [max_families]usize = undefined;
     const choices = revisions(family, &storage);
-    if (view.revision >= choices.len) view.revision = 0;
-    const entry_index = choices[view.revision];
+    const selected = if (view.revision) |index| @min(index, choices.len - 1) else choices.len - 1;
+    const entry_index = choices[selected];
     const entry = &catalog.entries[entry_index];
 
     page.panel(theme, .{ .x = 548, .y = 80, .w = 972, .h = 960 }, 2);
@@ -123,7 +124,7 @@ pub fn draw(view: *View, theme: ui.Theme, light: bool, owned: ?*const desktop.li
     for (choices, 0..) |choice, index| {
         const label = catalog.entries[choice].display.revision;
         const width = page.textWidth(label, 13) + 34;
-        if (chip(theme, label, .{ .x = x, .y = 206, .w = width, .h = 32 }, index == view.revision, index)) {
+        if (chip(theme, label, .{ .x = x, .y = 206, .w = width, .h = 32 }, index == selected, index)) {
             view.revision = index;
             view.confirmed = false;
         }
@@ -207,7 +208,7 @@ fn drawList(view: *View, theme: ui.Theme, families: Families) void {
         const rect: dvui.Rect = .{ .x = 40, .y = y, .w = 472, .h = 72 };
         if (page.surface(theme, rect, page.indexed("catalog.family", index), index, index == view.family, false)) {
             if (view.family != index) {
-                view.revision = 0;
+                view.revision = null;
                 view.confirmed = false;
             }
             view.family = index;
