@@ -40,6 +40,8 @@ pub const View = struct {
     key_editor: key_editor.View = .{},
     modal: enum { none, callback, paths, encoders } = .none,
     encoders: ?desktop.encoder_editor.Session = null,
+    /// The slot a knob click asked the encoder editor to open on.
+    encoder_slot: usize = 0,
     callback: callbacks.View = .{},
     paths: paths.View = .{},
     autosave: Autosave = .{},
@@ -181,8 +183,9 @@ fn drawPanels(
             // A click on a cap's half opens that half's editor.
             if (edit == .select) requests.opened = view.keyboard.clicked;
         },
-        .encoders => |captured| if (requests.request == null) {
-            var opened = dispatch.Request.fromKey(captured);
+        .encoders => |clicked| if (requests.request == null) {
+            view.encoder_slot = clicked.slot;
+            var opened = dispatch.Request.fromKey(clicked.selection);
             opened.intent = .{ .open = .encoders };
             requests.request = opened;
         },
@@ -331,6 +334,8 @@ fn openModal(view: *View, model: *desktop.model.Model, target: @FieldType(dispat
         .paths => view.modal = .paths,
         .encoders => {
             view.encoders = try desktop.encoder_editor.Session.init(model);
+            if (view.encoder_slot < view.encoders.?.count) view.encoders.?.index = view.encoder_slot;
+            view.encoder_slot = 0;
             view.modal = .encoders;
         },
         else => return false,

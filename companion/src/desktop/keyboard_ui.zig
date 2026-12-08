@@ -1,7 +1,8 @@
 //! Retained physical editor over injected geometry and current owned captions.
 //! Every key has two halves: the upper one shows and edits the tap, the lower
 //! one the hold or autofire. Combos of the shown layer are keycaps of their
-//! own; see `combo_caps_ui`.
+//! own; see `combo_caps_ui`. Encoder knobs show their actions; see
+//! `encoder_knob_ui`.
 const std = @import("std");
 const dvui = @import("dvui");
 const desktop = @import("desktop-core");
@@ -9,12 +10,12 @@ const layout = @import("layout-model");
 const p = @import("project");
 const ui = @import("editor-ui");
 pub const combo_caps = @import("combo_caps_ui.zig");
+const encoder_knobs = @import("encoder_knob_ui.zig");
 
 /// The half of a key: what it does when tapped or when held.
 pub const Part = enum { tap, hold };
 
 pub const View = struct {
-    choice: usize = 0,
     extend: bool = false,
     canvas_focus: bool = false,
     drag: ?desktop.chord_action.Action = null,
@@ -47,8 +48,15 @@ pub const Frame = struct {
 pub const Result = union(enum) {
     select: desktop.key_selection.Action,
     combo: desktop.combo_edit.Edit,
-    encoders: desktop.key_selection.Action,
+    encoders: Encoders,
     chord: desktop.chord_action.Action,
+};
+
+/// A click on a knob: the selection to keep and the slot of the clicked half,
+/// which the encoder editor opens on.
+pub const Encoders = struct {
+    selection: desktop.key_selection.Action,
+    slot: usize,
 };
 
 /// Height of the strip at the bottom of the panel that explains the primary
@@ -86,15 +94,11 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
         on_layer,
         if (on_layer == 1) "combo" else "combos",
     });
-    const switch_left = bounds.w - 20 - view_switch_width;
-    const controls_left = switch_left - combo_caps.header_width;
+    const controls_right = bounds.w - 20;
+    const controls_left = controls_right - combo_caps.header_width;
     ui.label(muted, detail, .{ .x = 20 + chip_width + 14, .y = 26, .w = @max(40, controls_left - chip_width - 50), .h = 18 }, 12);
     var result: ?Result = null;
-    combo_caps.header(&view.combos, model, theme, switch_left - 12);
-    if (try drawViewSwitch(view, theme, bounds.w)) |choice| {
-        const captured = try desktop.key_selection.Action.capture(model, model.primary, false);
-        if (choice == 1) result = .{ .encoders = captured };
-    }
+    combo_caps.header(&view.combos, model, theme, controls_right);
     view.canvas_focus = false;
     view.clicked = null;
     view.anchor = null;
@@ -114,8 +118,10 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
     };
     const fitted = desktop.physical_view.fit(frame.geometry, area);
     const cap_list = try combo_caps.layout(&view.combos, model, placed, fitted);
-    // Caps lie over the keys, so they take their pointer events first.
-    if (combo_caps.input(&view.combos, cap_list, fitted, area)) |event| if (result == null) {
+    // Caps lie over the keys, so they take their pointer events first; the
+    // encoder knobs lie over the caps.
+    const knob_rects = encoder_knobs.rects(doc, frame.geometry, fitted, try a.alloc(dvui.Rect, desktop.encoder_editor.knobs(doc.encoders.len)));
+    if (combo_caps.input(&view.combos, cap_list, fitted, area, knob_rects)) |event| if (result == null) {
         result = switch (event) {
             .select => |chosen| blk: {
                 view.clicked = chosen.part;
@@ -141,6 +147,17 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
     combo_caps.outlineKeys(theme, cap_list, selected_combo, placed);
     combo_caps.outlinePicked(theme, &view.combos, placed);
     if (combo_caps.draw(theme, model, cap_list, fitted, view.open)) |anchor| view.anchor = anchor;
+    // A board with encoder actions shows its knobs between the halves, over
+    // combo caps that share the gap; a click on a half opens the encoder
+    // editor on that direction.
+    const knobs: encoder_knobs.Drawn = if (doc.encoders.len != 0) encoder_knobs.draw(theme, doc, frame.geometry, fitted, model.layer) else .{};
+    if (knobs.clicked) |slot| if (result == null) {
+        result = .{ .encoders = .{
+            .selection = try desktop.key_selection.Action.capture(model, model.primary, false),
+            .slot = slot,
+        } };
+    };
+    if (knobs.hover) |hover| encoder_knobs.card(theme, doc, hover, bounds.w);
     combo_caps.remember(&view.combos, model, frame.labels);
     // The combo bar replaces the key strip while a combo is selected or keys
     // are being picked.
@@ -152,43 +169,7 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
             if (result == null) result = .{ .combo = edit };
         }
     }
-    // A board with encoder actions shows its encoder between the halves; a
-    // click opens the encoder editor like the Encoders segment.
-    if (doc.encoders.len != 0) if (desktop.physical_view.encoderSlot(frame.geometry, desktop.physical_view.fit(frame.geometry, area))) |slot| {
-        if (drawEncoder(theme, ui.rect(slot), model.layer) and result == null)
-            result = .{ .encoders = try desktop.key_selection.Action.capture(model, model.primary, false) };
-    };
     return result;
-}
-
-/// A round encoder knob with a notch at the top. Returns true when clicked.
-fn drawEncoder(theme: ui.Theme, rect: dvui.Rect, layer: usize) bool {
-    const layer_color = ui.layerColor(theme, layer);
-    const radius = rect.w / 2;
-    const clicked = dvui.button(@src(), "", .{}, .{
-        .rect = rect,
-        .tag = "keyboard.encoder",
-        .background = true,
-        .color_fill = .{ .color = theme.keycap },
-        .color_fill_hover = .{ .color = ui.mix(theme.keycap, theme.text, 0.07) },
-        .color_fill_press = .{ .color = ui.mix(theme.keycap, theme.text, 0.12) },
-        .color_border = .{ .color = ui.mix(theme.keycap, layer_color, 0.65) },
-        .border = .all(1.5),
-        .corners = .all(radius),
-        .padding = .{},
-        .margin = .{},
-    });
-    const notch_w = @max(2, rect.w * 0.08);
-    const notch = dvui.box(@src(), .{}, .{
-        .rect = .{ .x = rect.x + radius - notch_w / 2, .y = rect.y + rect.h * 0.12, .w = notch_w, .h = rect.h * 0.28 },
-        .background = true,
-        .color_fill = .{ .color = layer_color },
-        .corners = .all(notch_w / 2),
-        .padding = .{},
-        .margin = .{},
-    });
-    notch.deinit();
-    return clicked;
 }
 
 fn layerChipWidth(theme: ui.Theme, name: []const u8) f32 {
@@ -224,43 +205,6 @@ fn drawLayerChip(theme: ui.Theme, name: []const u8, layer: usize) void {
     var style = theme.captionStyle(19, 0x10000);
     style.align_x = 0;
     ui.caption(name, .{ .x = 48, .y = 18, .w = width - 56, .h = 30 }, style);
-}
-
-const view_switch_width: f32 = 64 + 88 + 8;
-
-/// Keys and Encoders as a segmented control at the right of a panel `width`
-/// wide. Keys is the canvas; Encoders opens its editor. Returns the chosen
-/// segment when clicked.
-fn drawViewSwitch(view: *View, theme: ui.Theme, width: f32) !?usize {
-    const names = [_][]const u8{ "Keys", "Encoders" };
-    const widths = [_]f32{ 64, 88 };
-    const track_w: f32 = view_switch_width;
-    const left = width - 20 - track_w;
-    const track = dvui.box(@src(), .{}, .{
-        .rect = .{ .x = left, .y = 16, .w = track_w, .h = 34 },
-        .background = true,
-        .color_fill = .{ .color = theme.control },
-        .corners = .all(8),
-        .padding = .{},
-        .margin = .{},
-    });
-    track.deinit();
-    var x: f32 = left + 4;
-    var chosen: ?usize = null;
-    for (names, widths, 0..) |name, segment, index| {
-        var opts = ui.options(theme, .{ .x = x, .y = 20, .w = segment, .h = 26 }, 13);
-        opts.id_extra = index;
-        opts.tag = try std.fmt.allocPrint(dvui.currentWindow().arena(), "keyboard.view.{d}", .{index});
-        opts.corners = .all(6);
-        opts.padding = .{};
-        opts.background = index == 0;
-        opts.color_fill = .{ .color = ui.mix(theme.control, theme.text, 0.12) };
-        opts.color_text = .{ .color = if (index == 0) theme.text else theme.muted };
-        if (dvui.button(@src(), name, .{}, opts) and index != 0) chosen = index;
-        x += segment;
-    }
-    view.choice = 0;
-    return chosen;
 }
 
 /// The caption a transparent key falls through to, from the nearest lower
