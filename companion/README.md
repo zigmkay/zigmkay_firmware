@@ -45,9 +45,10 @@ keyboard icon in the tray.
   `combo_timeout`; change a value once in **Variables** and every key and combo
   that uses it follows. Hovering a variable outlines its keys, and the exported
   keymap names each one as a Zig constant.
-- **Encoders as knob directions.** On boards with rotary encoders, the
-  **Encoders** tab shows each knob with one action per direction, clockwise and
-  counter-clockwise. A knob's push button is an ordinary key on the keyboard.
+- **Encoders on their knobs.** On boards with rotary encoders, each knob sits
+  between the keyboard halves and shows what a step sends: clockwise on its
+  upper half, counter-clockwise on its lower half. Click a half to edit that
+  direction. A knob's push button is an ordinary key on the keyboard.
 - **Your keyboards and layouts.** **My Keyboards** groups layouts by keyboard
   and PCB revision. Start a layout from a firmware default, a copy, a blank base
   layer or an [import from Git](docs/keyboard-projects.md); callback source is

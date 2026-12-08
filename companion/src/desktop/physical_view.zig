@@ -47,10 +47,13 @@ pub fn fit(items: []const model.physical_layout.Key, bounds: Rect) Fit {
     };
 }
 
-/// Where a board's encoder is drawn: a square centred horizontally in the gap
-/// between the left and right finger keys and vertically on those keys, sized
-/// to the gap but at most one key. Null when the geometry has no such gap.
-pub fn encoderSlot(items: []const model.physical_layout.Key, fitted: Fit) ?Rect {
+/// Where knob `knob` of a board's `knobs` encoders is drawn: a square centred
+/// horizontally in the gap between the left and right finger keys. The knobs
+/// share the height of those keys in equal bands, knob 0 on top, each centred
+/// in its band and sized to the gap but at most one key and 90 % of its band.
+/// Null when the geometry has no such gap.
+pub fn encoderSlot(items: []const model.physical_layout.Key, fitted: Fit, knob: usize, knobs: usize) ?Rect {
+    if (knob >= knobs) return null;
     var left: f32 = -std.math.inf(f32);
     var right: f32 = std.math.inf(f32);
     var top: f32 = std.math.inf(f32);
@@ -66,10 +69,12 @@ pub fn encoderSlot(items: []const model.physical_layout.Key, fitted: Fit) ?Rect 
         bottom = @max(bottom, item.y + item.height);
     }
     if (!std.math.isFinite(left) or !std.math.isFinite(right) or right <= left) return null;
-    const size = @min(1, (right - left) * 0.8) * fitted.scale;
+    const band = (bottom - top) / @as(f32, @floatFromInt(knobs));
+    const size = @min(@min(1, (right - left) * 0.8), band * 0.9) * fitted.scale;
+    const middle = top + band * (@as(f32, @floatFromInt(knob)) + 0.5);
     return .{
         .x = fitted.offset_x + (left + right) / 2 * fitted.scale - size / 2,
-        .y = fitted.offset_y + (top + bottom) / 2 * fitted.scale - size / 2,
+        .y = fitted.offset_y + middle * fitted.scale - size / 2,
         .w = size,
         .h = size,
     };
@@ -82,12 +87,25 @@ test "encoder slot sits in the middle between the halves" {
         .{ .id = 2, .key_index = 2, .x = 4, .y = 0, .hand = .right },
         .{ .id = 3, .key_index = 3, .x = 1.5, .y = 3, .hand = .right, .group = .thumb },
     };
-    const slot = encoderSlot(&geometry, .{ .scale = 10, .offset_x = 5, .offset_y = 0 }).?;
+    const fitted: Fit = .{ .scale = 10, .offset_x = 5, .offset_y = 0 };
+    const slot = encoderSlot(&geometry, fitted, 0, 1).?;
     try std.testing.expectApproxEqAbs(@as(f32, 5 + 30), slot.x + slot.w / 2, 0.001);
     try std.testing.expectApproxEqAbs(@as(f32, 15), slot.y + slot.h / 2, 0.001);
     try std.testing.expectApproxEqAbs(@as(f32, 10), slot.w, 0.001);
+    // Two knobs split the three rows: centres at 0.75 and 2.25, each at most
+    // 90 % of its 1.5-row band.
+    const upper = encoderSlot(&geometry, fitted, 0, 2).?;
+    const lower = encoderSlot(&geometry, fitted, 1, 2).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 7.5), upper.y + upper.h / 2, 0.001);
+    try std.testing.expectApproxEqAbs(@as(f32, 22.5), lower.y + lower.h / 2, 0.001);
+    try std.testing.expectApproxEqAbs(upper.x, lower.x, 0.001);
+    try std.testing.expectApproxEqAbs(@as(f32, 10), upper.w, 0.001);
+    try std.testing.expect(upper.y + upper.h <= lower.y);
+    // Three knobs in one-row bands shrink to 90 % of a row.
+    try std.testing.expectApproxEqAbs(@as(f32, 9), encoderSlot(&geometry, fitted, 2, 3).?.w, 0.001);
+    try std.testing.expect(encoderSlot(&geometry, fitted, 1, 1) == null);
     const unsplit = [_]model.physical_layout.Key{.{ .id = 0, .key_index = 0, .x = 0, .y = 0, .hand = .neutral }};
-    try std.testing.expect(encoderSlot(&unsplit, .{ .scale = 10, .offset_x = 0, .offset_y = 0 }) == null);
+    try std.testing.expect(encoderSlot(&unsplit, .{ .scale = 10, .offset_x = 0, .offset_y = 0 }, 0, 1) == null);
 }
 
 pub const Guidance = struct {

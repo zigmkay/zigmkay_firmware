@@ -175,9 +175,23 @@ next to the number of each bound field, and the exported keymap spells bound
 fields as `vars.<name>`.
 
 Keyboard panel: the edited layer as a chip in its color, the board name and
-the layer's combo count in `muted`, a **Combos** toggle and **+ Combo** on the
-right, and a Keys / Encoders segmented control. The geometry fidelity note
-moves to a small muted line at the bottom.
+the layer's combo count in `muted`, and a **Combos** toggle and **+ Combo** on
+the right. The geometry fidelity note moves to a small muted line at the
+bottom.
+
+Encoder knobs (issue #89): a board with encoder slots draws one round knob per
+encoder in the gap between the halves, stacked top to bottom in editor order
+(knob 1 on top) and at most one key wide. A knob is split like a keycap: the
+upper half shows the clockwise action, the lower half the counter-clockwise
+one, each as a muted turn arrow and the action's keycap caption; an empty
+direction shows only a fainter arrow. A short notch in the layer color marks
+it as a knob. Encoder actions apply on every layer, so every layer shows the
+same. Hovering a knob rings it in the layer color and shows a card that spells
+out both directions; clicking a half opens the Encoders sheet on that
+direction. Knobs lie over combo caps anchored in the same gap and take the
+pointer there; the parts of a cap outside the knob stay clickable. If the
+split knob proves too small to read, the fallback is a plain knob with the
+two directions as small marks above and below it.
 
 Combo caps (issue #81, after keymap-drawer): every combo of the shown layer
 is a keycap of its own in the combo color (layer palette 4, the Tutor's combo
@@ -264,10 +278,10 @@ device offline"). Tutor guidance keeps its amber target and cyan hold fills.
 
 ## Secondary screens (5–10)
 
-Encoders, Callbacks and Open / Export open as centered modal drawers
-on a dimmed editor, 900 to 960 wide with 28 padding, with a title, one
-sentence of explanation, the content and a footer with the primary action on
-the right.
+Encoders (opened from a knob), Callbacks and Open / Export open as centered
+modal drawers on a dimmed editor, 900 to 960 wide with 28 padding, with a
+title, one sentence of explanation, the content and a footer with the primary
+action on the right.
 Encoder actions are grouped per knob and labeled clockwise or
 counter-clockwise: every board wires slot 2n to knob n + 1 clockwise and slot
 2n + 1 counter-clockwise. A knob's push button is a matrix key, edited on the
@@ -372,10 +386,13 @@ below writes BMP files to `.zig-cache/` without capturing the desktop:
   a failed build, Details on the activity and on the compiler output, a queued
   Build, a keyboard that runs the layout, and Details at content scale 2.
   Moving parts are drawn at a fixed time, mid-sweep and at the glow's peak.
-- `--offline-drawers-frames 24` renders combos in the keymap (one combo
+- `--offline-drawers-frames 36` renders combos in the keymap (one combo
   selected with its tap editor open, one dragged free), then the Callbacks
-  and Encoders sheets, each dark and then light, to
-  `.zig-cache/editor-drawers/`.
+  and Encoders sheets, then the encoder knobs of a two-knob board with the
+  pointer on the first knob, each dark and then light, to
+  `.zig-cache/editor-drawers/`. A last dark scene clicks the second knob's
+  lower half, where a combo cap lies under it, and checks that the Encoders
+  sheet opens on that knob's counter-clockwise slot.
 - `--offline-onboarding-frames 24` renders first launch, My Keyboards, the
   catalog, New layout, the import source and the import comparison.
 

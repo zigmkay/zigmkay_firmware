@@ -129,9 +129,11 @@ pub fn layout(
 }
 
 /// Handles the caps' pointer events before the keys see them: a click opens a
-/// half, a drag moves the cap within `area`, the keyboard's canvas. Returns
+/// half, a drag moves the cap within `area`, the keyboard's canvas. Pointer
+/// events inside `blocked`, canvas rectangles drawn over the caps such as the
+/// encoder knobs, are left to those, unless a cap holds the pointer. Returns
 /// what happened.
-pub fn input(view: *View, list: []const Cap, fitted: desktop.physical_view.Fit, area: desktop.physical_view.Rect) ?Input {
+pub fn input(view: *View, list: []const Cap, fitted: desktop.physical_view.Fit, area: desktop.physical_view.Rect, blocked: []const dvui.Rect) ?Input {
     const parent = dvui.parentGet().screenRectScale(.{});
     const half = keySide(fitted) / 2;
     const inside: desktop.physical_view.Rect = .{
@@ -157,10 +159,12 @@ pub fn input(view: *View, list: []const Cap, fitted: desktop.physical_view.Fit, 
         defer button.deinit();
         const wd = button.data();
         const screen = wd.borderRectScale().r;
-        if (screen.contains(dvui.currentWindow().mouse_pt) or dvui.captured(wd.id)) hover = cap.index;
+        const mouse = dvui.currentWindow().mouse_pt;
+        if ((screen.contains(mouse) and !covered(blocked, canvasPoint(parent, mouse))) or dvui.captured(wd.id)) hover = cap.index;
         const split = screen.y + screen.h * ui.keycap_tap_share;
         for (dvui.events()) |*event| {
             if (!dvui.eventMatch(event, .{ .id = wd.id, .r = screen })) continue;
+            if (event.evt == .mouse and !dvui.captured(wd.id) and covered(blocked, canvasPoint(parent, event.evt.mouse.p))) continue;
             switch (event.evt) {
                 .mouse => |me| {
                     if (me.action == .focus) {
@@ -200,6 +204,11 @@ pub fn input(view: *View, list: []const Cap, fitted: desktop.physical_view.Fit, 
     }
     view.hover = hover;
     return result;
+}
+
+fn covered(blocked: []const dvui.Rect, point: caps.Point) bool {
+    for (blocked) |r| if (r.contains(.{ .x = point.x, .y = point.y })) return true;
+    return false;
 }
 
 fn clamp(point: caps.Point, r: desktop.physical_view.Rect) caps.Point {
