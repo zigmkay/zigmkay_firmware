@@ -51,26 +51,42 @@ const fixtures = [_]struct { []const u8, []const u8 }{
     .{ "--offline-source-refresh-frames", "3" },
 };
 
-/// Dark gallery scenes (`src/app/fixtures.zig`) the documentation shows,
-/// relative to the companion directory.
-const doc_screenshots = [_]struct { []const u8, []const u8 }{
-    .{ "0", "docs/screenshots/typing-practice/active-practice.png" },
-    .{ "0", "../assets/screenshots/tutor.png" },
-    .{ "1", "docs/screenshots/typing-practice/shift-guidance.png" },
-    .{ "2", "docs/screenshots/typing-practice/layers-combos.png" },
-    .{ "3", "docs/screenshots/typing-practice/next-lesson.png" },
-    .{ "4", "docs/screenshots/typing-practice/stages.png" },
-    .{ "5", "docs/screenshots/typing-practice/progress.png" },
-    .{ "6", "docs/screenshots/typing-practice/test-keys.png" },
-    .{ "22", "docs/screenshots/typing-practice/test-layout-released.png" },
-    .{ "15", "docs/screenshots/typing-practice/tap-hold-test-layout.png" },
-    .{ "16", "docs/screenshots/typing-practice/tap-hold-tutor.png" },
-    .{ "17", "docs/screenshots/typing-practice/tap-hold-progress.png" },
-    .{ "24", "docs/screenshots/typing-practice/new-profile.png" },
-    .{ "25", "docs/screenshots/typing-practice/profiles.png" },
-    .{ "26", "docs/screenshots/typing-practice/refresh-lesson.png" },
-    .{ "7", "docs/screenshots/typing-practice/settings.png" },
+/// Native fixture runs the documentation screenshots come from, in order.
+/// They open windows, so they run one after the other.
+const doc_fixtures = [_][]const []const u8{
+    &.{ "--native-tutor-frames", "124" },
+    &.{ "--native-status-frames", "68" },
+    &.{ "--native-drawers-frames", "24" },
+    &.{ "--native-onboarding-frames", "24" },
 };
+
+/// Fixture frames (`src/app/fixtures.zig`) the documentation shows, with the
+/// size each is shrunk to, relative to the companion directory. The Tutor
+/// shows its dark gallery scenes.
+const doc_screenshots = [_]struct { []const u8, []const u8, []const u8 }{
+    .{ "typing-practice-gallery/0-dark.bmp", "docs/screenshots/typing-practice/active-practice.png", tutor_size },
+    .{ "typing-practice-gallery/0-dark.bmp", "../assets/screenshots/tutor.png", tutor_size },
+    .{ "typing-practice-gallery/1-dark.bmp", "docs/screenshots/typing-practice/shift-guidance.png", tutor_size },
+    .{ "typing-practice-gallery/2-dark.bmp", "docs/screenshots/typing-practice/layers-combos.png", tutor_size },
+    .{ "typing-practice-gallery/3-dark.bmp", "docs/screenshots/typing-practice/next-lesson.png", tutor_size },
+    .{ "typing-practice-gallery/4-dark.bmp", "docs/screenshots/typing-practice/stages.png", tutor_size },
+    .{ "typing-practice-gallery/5-dark.bmp", "docs/screenshots/typing-practice/progress.png", tutor_size },
+    .{ "typing-practice-gallery/6-dark.bmp", "docs/screenshots/typing-practice/test-keys.png", tutor_size },
+    .{ "typing-practice-gallery/22-dark.bmp", "docs/screenshots/typing-practice/test-layout-released.png", tutor_size },
+    .{ "typing-practice-gallery/15-dark.bmp", "docs/screenshots/typing-practice/tap-hold-test-layout.png", tutor_size },
+    .{ "typing-practice-gallery/16-dark.bmp", "docs/screenshots/typing-practice/tap-hold-tutor.png", tutor_size },
+    .{ "typing-practice-gallery/17-dark.bmp", "docs/screenshots/typing-practice/tap-hold-progress.png", tutor_size },
+    .{ "typing-practice-gallery/24-dark.bmp", "docs/screenshots/typing-practice/new-profile.png", tutor_size },
+    .{ "typing-practice-gallery/25-dark.bmp", "docs/screenshots/typing-practice/profiles.png", tutor_size },
+    .{ "typing-practice-gallery/26-dark.bmp", "docs/screenshots/typing-practice/refresh-lesson.png", tutor_size },
+    .{ "typing-practice-gallery/7-dark.bmp", "docs/screenshots/typing-practice/settings.png", tutor_size },
+    .{ "editor-status/6.bmp", "../assets/screenshots/editor.png", "1600x1111" },
+    .{ "editor-drawers/0.bmp", "../assets/screenshots/combos.png", "1200x833" },
+    // The onboarding gallery's dark My Keyboards frame.
+    .{ "keyboard-onboarding-gallery/wizard-5.bmp", "../assets/screenshots/my-keyboards.png", "1200x800" },
+};
+
+const tutor_size = "1440x940";
 
 /// Returns the application executable.
 pub fn add(s: *tests.Suite, test_fixtures: tests.Fixtures) *Compile {
@@ -99,9 +115,15 @@ pub fn add(s: *tests.Suite, test_fixtures: tests.Fixtures) *Compile {
     s.steps.check.dependOn(&app.step);
     for (fixtures) |fixture| step.dependOn(&tests.addGuiFixture(b, app, &.{ fixture[0], fixture[1] }).step);
 
-    // Renders the Tutor gallery again and rewrites the PNGs the docs show.
-    const gallery = tests.addGuiFixture(b, app, &.{ "--offline-tutor-frames", "124" });
-    gallery.setCwd(b.path("."));
+    // Renders the fixtures natively and rewrites the PNGs the docs show.
+    var previous: ?*std.Build.Step = null;
+    for (doc_fixtures) |args| {
+        const fixture = b.addRunArtifact(app);
+        fixture.addArgs(args);
+        fixture.setCwd(b.path("."));
+        if (previous) |step_before| fixture.step.dependOn(step_before);
+        previous = &fixture.step;
+    }
     const converter = b.addExecutable(.{ .name = "doc-screenshots", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/doc_screenshots.zig"),
         .target = b.graph.host,
@@ -110,9 +132,8 @@ pub fn add(s: *tests.Suite, test_fixtures: tests.Fixtures) *Compile {
     s.steps.check.dependOn(&converter.step);
     const convert = b.addRunArtifact(converter);
     convert.setCwd(b.path("."));
-    convert.addArg(".zig-cache/typing-practice-gallery");
-    for (doc_screenshots) |shot| convert.addArg(b.fmt("{s}-dark.bmp={s}", .{ shot[0], shot[1] }));
-    convert.step.dependOn(&gallery.step);
+    for (doc_screenshots) |shot| convert.addArg(b.fmt(".zig-cache/{s}={s}@{s}", shot));
+    convert.step.dependOn(previous.?);
     s.steps.doc_screenshots.dependOn(&convert.step);
 
     // Installs and removes a real tray icon with a hidden window.

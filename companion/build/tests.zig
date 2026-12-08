@@ -222,6 +222,7 @@ pub fn addHost(s: *Suite, fixtures: *Fixtures) void {
     _ = s.add(step, .core, integration);
     fixtures.app_tests = s.unit(step, .core, "src/app/test_all.zig", h.app_test_deps);
     _ = s.unit(step, .core, "src/app/OfflineTranslator.zig", &.{.{ .name = "zkeymap", .module = h.keymap }});
+    _ = s.unit(step, .core, "tools/doc_screenshots.zig", &.{});
 
     // The simulated learner is compiled by `check` but runs only on request.
     const offline_translator = b.createModule(.{ .root_source_file = b.path("src/app/OfflineTranslator.zig"), .imports = &.{.{ .name = "zkeymap", .module = h.keymap }} });
