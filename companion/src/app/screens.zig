@@ -58,6 +58,7 @@ fn drawEditor(app: *App, board: *const boards.OwnedBoard, toolbar: Toolbar) !edi
             .physical_layout = document.physical_layout,
             .geometry = board.entry.geometry,
             .labels = &app.captions.labels,
+            .host = &app.captions.host,
             .board_name = try keyboardName(board),
             .fidelity = try std.fmt.allocPrint(app.window.arena(), "Key placement: {s}", .{board.entry.fidelity.note()}),
         },

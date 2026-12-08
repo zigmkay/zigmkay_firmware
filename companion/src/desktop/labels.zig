@@ -307,6 +307,11 @@ pub fn tap(value: p.Tap, buffer: []u8) []const u8 {
     return tapLabel(value, buffer, false);
 }
 
+/// `tap`, with layout-dependent keys named by what they type through `km`.
+pub fn tapWithLayout(km: anytype, value: p.Tap, buffer: []u8) []const u8 {
+    return tapLabelWithLayout(km, value, .{}, buffer, false);
+}
+
 fn tapLabel(value: p.Tap, buffer: []u8, compact: bool) []const u8 {
     return tapLabelWithLayout(null, value, .{}, buffer, compact);
 }
@@ -499,21 +504,26 @@ fn appendSummary(buffer: []u8, used: *usize, text: []const u8) void {
 /// What a key does in plain words, as the editor explains it below the
 /// keyboard: "Tap: K. Hold: L ⇧ Shift after 180 ms." Mode names never appear.
 pub fn behaviour(value: ?p.Action, doc: p.Document, buffer: []u8) []const u8 {
+    return behaviourWithLayout(null, value, doc, buffer);
+}
+
+/// `behaviour`, with layout-dependent keys named by what they type through `km`.
+pub fn behaviourWithLayout(km: anytype, value: ?p.Action, doc: p.Document, buffer: []u8) []const u8 {
     const a = value orelse return "Falls through to the layer below.";
     var tap_buffer: [256]u8 = undefined;
     var hold_buffer: [256]u8 = undefined;
     return switch (a) {
         .none => "Does nothing.",
-        .tap_only => |t| std.fmt.bufPrint(buffer, "Tap: {s}.", .{tap(t, &tap_buffer)}) catch "Tap.",
+        .tap_only => |t| std.fmt.bufPrint(buffer, "Tap: {s}.", .{tapWithLayout(km, t, &tap_buffer)}) catch "Tap.",
         .hold_only => |h| std.fmt.bufPrint(buffer, "Hold: {s}.", .{hold(h, doc, &hold_buffer)}) catch "Hold.",
         .tap_hold => |th| std.fmt.bufPrint(buffer, "Tap: {s}. Hold: {s} after {d} ms{s}.", .{
-            tap(th.tap, &tap_buffer),
+            tapWithLayout(km, th.tap, &tap_buffer),
             hold(th.hold, doc, &hold_buffer),
             th.tapping_term.ms,
             if (th.retro_tapping) ", or the tap when released alone" else "",
         }) catch "Tap and hold.",
         .tap_with_autofire => |af| std.fmt.bufPrint(buffer, "Tap: {s}. Hold: repeats every {d} ms after {d} ms.", .{
-            tap(af.tap, &tap_buffer),
+            tapWithLayout(km, af.tap, &tap_buffer),
             af.repeat_interval.ms,
             af.initial_delay.ms,
         }) catch "Tap, repeating while held.",

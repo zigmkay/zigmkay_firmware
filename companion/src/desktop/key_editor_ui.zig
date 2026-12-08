@@ -29,8 +29,6 @@ pub const View = struct {
     search: [128]u8 = @splat(0),
     /// Waiting for a key press on the computer's keyboard to become the tap.
     listening: bool = false,
-    /// The side new modifiers go to while none is set, per part.
-    right: [2]bool = .{ false, false },
     diagnostic: [128]u8 = @splat(0),
     pending: bool = false,
     close_requested: bool = false,
@@ -248,9 +246,9 @@ fn describe(self: *const Context, buffer: []u8) ![]const u8 {
     var behaviour: [512]u8 = undefined;
     const own = self.session.first();
     const said = if (own == null and self.session.resolved[self.session.primary] != null)
-        try std.fmt.bufPrint(&behaviour, "Falls through · {s}", .{labels.behaviour(self.primaryAction(), doc, behaviour[256..])})
+        try std.fmt.bufPrint(&behaviour, "Falls through · {s}", .{labels.behaviourWithLayout(self.host, self.primaryAction(), doc, behaviour[256..])})
     else
-        labels.behaviour(own, doc, &behaviour);
+        labels.behaviourWithLayout(self.host, own, doc, &behaviour);
     if (count <= 1) return std.fmt.bufPrint(buffer, "{s}", .{said}) catch said;
     if (self.mixed()) return std.fmt.bufPrint(buffer, "{d} keys selected · different actions", .{count});
     return std.fmt.bufPrint(buffer, "{d} keys · {s}", .{ count, said });
@@ -272,7 +270,7 @@ fn drawKeycap(self: *Context, bounds: dvui.Rect) void {
     });
     face.deinit();
     var buffer: [512]u8 = undefined;
-    const caption = labels.keycap(self.primaryAction(), self.model.document(), &buffer);
+    const caption = labels.keycapWithLayout(self.host, self.primaryAction(), self.model.document(), .{}, &buffer);
     ui.caption(caption, .{ .x = bounds.x + 5, .y = bounds.y + 5, .w = bounds.w - 10, .h = bounds.h - 10 }, .{
         .color = t.text,
         .secondary = t.muted,
@@ -381,8 +379,8 @@ fn sectionLabel(self: *Context, text: []const u8, y: f32) void {
 
 fn tapHeight(self: *const Context) f32 {
     const tap = editing.tapPart(self.primaryAction());
-    var height: f32 = 542;
-    if (tap.one_shot != null) height += 52;
+    var height: f32 = 542 + grid_extra;
+    if (tap.one_shot != null) height += one_shot_h;
     if (tap.custom != null) height += 46;
     if (tap.key_press != null) height += dead_row_h;
     return height;
@@ -412,8 +410,8 @@ fn drawTap(self: *Context, width: f32, height: f32) !void {
     try results(self, .tap, .{ .x = margin, .y = y, .w = inner, .h = 132 });
     y += 144;
     sectionLabel(self, "Sent together with the key", y);
-    modifierRow(self, .tap, y + 20);
-    y += 70;
+    modifierGrid(self, .tap, margin, y + 20);
+    y += 70 + grid_extra;
     const key_press = editing.tapPart(self.primaryAction()).key_press;
     if (key_press) |key| {
         var dead = key.dead;
@@ -428,7 +426,7 @@ fn drawTap(self: *Context, width: f32, height: f32) !void {
     const tap = editing.tapPart(self.primaryAction());
     if (tap.one_shot) |one| {
         oneShot(self, one, y);
-        y += 52;
+        y += one_shot_h;
     }
     if (tap.custom) |id| {
         callbackNumber(self, "Callback or signal ID", id, "tap_custom", y);
@@ -583,7 +581,7 @@ fn tapComponents(self: *Context, bounds: dvui.Rect) void {
     var any = false;
     if (tap.key_press) |key| {
         any = true;
-        chip(self, labels.tap(.{ .key_press = key }, &buffer), "key.editor.remove.key", .{ .tap_key = null });
+        chip(self, labels.tapWithLayout(self.host, .{ .key_press = key }, &buffer), "key.editor.remove.key", .{ .tap_key = null });
     }
     if (tap.one_shot) |one| {
         any = true;
@@ -719,7 +717,7 @@ fn add(self: *Context, target: catalog.Target, entry: catalog.Entry) void {
     const held = target == .hold;
     switch (entry) {
         .key => |code| session.mutate(.{ .tap_usage = code }),
-        .modifier => |bit| setModifier(self, if (held) .hold else .tap, @intCast(bit % 4), bit >= 4),
+        .modifier => |bit| setModifier(self, if (held) .hold else .tap, @intCast(bit)),
         .layer => |id| session.mutate(if (held) .{ .hold_layer = id } else .{ .one_shot_layer = id }),
         .media => |value| session.mutate(.{ .tap_media = value }),
         .mouse => |value| session.mutate(.{ .tap_mouse = value }),
@@ -727,6 +725,9 @@ fn add(self: *Context, target: catalog.Target, entry: catalog.Entry) void {
         .one_shot => session.mutate(.{ .tap_one_shot = .{} }),
     }
 }
+
+/// The one-shot block: its layer, then its modifiers below.
+const one_shot_h: f32 = 46 + grid_h + 8;
 
 /// The one-shot's layer and modifiers.
 fn oneShot(self: *Context, one: p.Hold, y: f32) void {
@@ -744,7 +745,7 @@ fn oneShot(self: *Context, one: p.Hold, y: f32) void {
         .tag = "key.editor.one_shot.layer",
         .font = ui.editorFont("Layer", 13),
     })) self.session.mutate(.{ .one_shot_layer = if (selected == 0) null else layers[selected - 1].id });
-    modifierToggles(self, .one_shot, margin + 232, y + 2);
+    modifierGrid(self, .one_shot, margin, y + 46);
 }
 
 fn callbackNumber(self: *Context, title: []const u8, id: u8, comptime operation: []const u8, y: f32) void {
@@ -763,7 +764,7 @@ fn callbackNumber(self: *Context, title: []const u8, id: u8, comptime operation:
 fn holdHeight(self: *const Context) f32 {
     const action = self.primaryAction();
     const autofire = if (action) |value| value == .tap_with_autofire else false;
-    var height: f32 = if (autofire) 372 else 554;
+    var height: f32 = if (autofire) 372 else 554 + grid_extra;
     if (!autofire and editing.holdPart(action).custom != null) height += 46;
     return height;
 }
@@ -789,8 +790,8 @@ fn drawHold(self: *Context, width: f32, height: f32) !void {
         y += 78;
     } else {
         sectionLabel(self, "Modifier while held", y);
-        modifierRow(self, .hold, y + 20);
-        y += 72;
+        modifierGrid(self, .hold, margin, y + 20);
+        y += 72 + grid_extra;
         sectionLabel(self, "Layer while held", y);
         try layerChips(self, .{ .x = margin - 2, .y = y + 20, .w = inner + 4, .h = 72 });
         y += 98;
@@ -1014,107 +1015,57 @@ const host_order: [4]u3 = switch (labels.running_host) {
     .windows, .linux => .{ 0, 1, 2, 3 },
 };
 
-fn isOn(self: *const Context, target: editing.ModifierTarget, bit: u3) bool {
-    return self.session.modifierState(target, bit) != .off or self.session.modifierState(target, bit + 4) != .off;
-}
-
-fn clearBit(self: *Context, target: editing.ModifierTarget, bit: u3) void {
+fn clearModifier(self: *Context, target: editing.ModifierTarget, bit: u3) void {
     if (self.session.modifierState(target, bit) == .mixed) self.session.toggleModifier(target, bit);
     if (self.session.modifierState(target, bit) == .on) self.session.toggleModifier(target, bit);
 }
 
-fn setModifier(self: *Context, target: editing.ModifierTarget, bit: u3, right: bool) void {
-    const chosen = if (right) bit + 4 else bit;
-    if (self.session.modifierState(target, chosen) != .on) self.session.toggleModifier(target, chosen);
+/// Turns on modifier `bit` (0–3 left, 4–7 right) for every selected key.
+fn setModifier(self: *Context, target: editing.ModifierTarget, bit: u3) void {
+    if (self.session.modifierState(target, bit) != .on) self.session.toggleModifier(target, bit);
 }
 
-/// Which side modifiers of `target` are on; new ones go to that side.
-fn rightSide(self: *const Context, target: editing.ModifierTarget, part: usize) bool {
-    var left = false;
-    var right = false;
-    for (0..4) |bit| {
-        left = left or self.session.modifierState(target, @intCast(bit)) != .off;
-        right = right or self.session.modifierState(target, @intCast(bit + 4)) != .off;
-    }
-    return if (left or right) right and !left else self.view.right[part];
-}
+/// Height of the two toggle rows, and how much taller they are than one row.
+const grid_h: f32 = 2 * 38 + 6;
+const grid_extra: f32 = grid_h - 38;
 
-/// Four modifier toggles and the Left / Right choice.
-fn modifierRow(self: *Context, target: editing.ModifierTarget, y: f32) void {
-    modifierToggles(self, target, margin, y);
-    const part: usize = if (target == .hold) 1 else 0;
-    const right = rightSide(self, target, part);
-    const t = self.theme;
-    const track: dvui.Rect = .{ .x = margin + 4 * 48 + 8, .y = y, .w = 128, .h = 38 };
-    const box = dvui.box(@src(), .{}, .{
-        .id_extra = part,
-        .rect = track,
-        .background = true,
-        .color_fill = .{ .color = t.bg },
-        .color_border = .{ .color = t.border },
-        .border = .all(1),
-        .corners = .all(8),
-        .padding = .{},
-        .margin = .{},
-    });
-    box.deinit();
-    inline for (.{ "Left", "Right" }, 0..) |side, index| {
-        const chosen = right == (index == 1);
-        const tag = if (target == .hold) "key.editor.hold.side." ++ side else "key.editor.tap.side." ++ side;
-        var font = ui.editorFont(side, 13);
-        if (chosen) font = font.withWeight(.bold);
-        if (dvui.button(@src(), side, .{}, .{
-            .id_extra = part * 2 + index,
-            .tag = tag,
-            .rect = .{ .x = track.x + 3 + @as(f32, index) * 61, .y = y + 3, .w = 61, .h = 32 },
-            .font = font,
-            .background = chosen,
-            .color_fill = .{ .color = ui.mix(t.control, t.text, 0.1) },
-            .color_text = .{ .color = if (chosen) t.text else t.muted },
-            .corners = .all(6),
-            .padding = .{},
-            .margin = .{},
-        }) and !chosen) {
-            self.view.right[part] = index == 1;
-            // Moves the modifiers that are on to the chosen side.
-            for (0..4) |bit| {
-                const base: u3 = @intCast(bit);
-                if (!isOn(self, target, base)) continue;
-                clearBit(self, target, base);
-                clearBit(self, target, base + 4);
-                setModifier(self, target, base, index == 1);
-            }
-        }
-    }
-}
-
-fn modifierToggles(self: *Context, target: editing.ModifierTarget, x: f32, y: f32) void {
+/// The eight modifiers as two rows of toggles, Left above Right, so each
+/// side of each modifier is set on its own: L Ctrl together with R Alt.
+fn modifierGrid(self: *Context, target: editing.ModifierTarget, x: f32, y: f32) void {
     const t = self.theme;
     const part: usize = @backingInt(target);
-    const right = rightSide(self, target, if (target == .hold) 1 else 0);
     const arena = dvui.currentWindow().arena();
-    for (host_order, 0..) |bit, order| {
-        const on = isOn(self, target, bit);
-        const tag = std.fmt.allocPrint(arena, "key.editor.modifier.{s}.{d}", .{ @tagName(target), bit }) catch "key.editor.modifier";
-        var symbol: [32]u8 = undefined;
-        const caption = labels.keycapModifiers(labels.running_host, @as(u8, 1) << bit, &symbol);
-        const tint = if (on) ui.color(0xFFFFFF) else t.text;
-        if (ui.richButton(@src(), caption, .{ .color = tint, .secondary = tint, .size = 16, .id_extra = part * 8 + order }, .{
-            .tag = tag,
-            .id_extra = part * 8 + order,
-            .rect = .{ .x = x + @as(f32, @floatFromInt(order)) * 48, .y = y, .w = 42, .h = 38 },
-            .background = true,
-            .border = .all(1),
-            .color_border = .{ .color = if (on) t.accent else t.border },
-            .color_fill = .{ .color = if (on) t.accent else t.control },
-            .corners = .all(8),
-            .padding = .{},
-            .margin = .{},
-        })) {
-            if (on) {
-                clearBit(self, target, bit);
-                clearBit(self, target, bit + 4);
-            } else setModifier(self, target, bit, right);
+    inline for (.{ "Left", "Right" }, 0..) |side, row| {
+        const row_y = y + @as(f32, row) * 44;
+        ui.label(self.muted, side, .{ .x = x, .y = row_y + 10, .w = 48, .h = 18 }, 13);
+        for (host_order, 0..) |base, order| {
+            const bit: u3 = base + @as(u3, row) * 4;
+            const state = self.session.modifierState(target, bit);
+            const on = state != .off;
+            const tag = std.fmt.allocPrint(arena, "key.editor.modifier.{s}.{d}", .{ @tagName(target), bit }) catch "key.editor.modifier";
+            var symbol: [32]u8 = undefined;
+            const caption = labels.keycapModifiers(labels.running_host, @as(u8, 1) << base, &symbol);
+            const tint = if (on) ui.color(0xFFFFFF) else t.text;
+            const fill = switch (state) {
+                .on => t.accent,
+                .mixed => ui.mix(t.control, t.accent, 0.5),
+                .off => t.control,
+            };
+            const id = part * 8 + @as(usize, row) * 4 + order;
+            if (ui.richButton(@src(), caption, .{ .color = tint, .secondary = tint, .size = 16, .id_extra = id }, .{
+                .tag = tag,
+                .id_extra = id,
+                .rect = .{ .x = x + 52 + @as(f32, @floatFromInt(order)) * 48, .y = row_y, .w = 42, .h = 38 },
+                .background = true,
+                .border = .all(1),
+                .color_border = .{ .color = if (on) t.accent else t.border },
+                .color_fill = .{ .color = fill },
+                .corners = .all(8),
+                .padding = .{},
+                .margin = .{},
+            })) {
+                if (on) clearModifier(self, target, bit) else setModifier(self, target, bit);
+            }
         }
     }
 }

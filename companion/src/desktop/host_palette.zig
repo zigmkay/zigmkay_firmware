@@ -99,6 +99,31 @@ pub const Cache = struct {
         return self.captions[@as(usize, @intFromBool(shift)) | (@as(usize, @intFromBool(option)) << 1)][code];
     }
 
+    /// The captured text of `input`, so labels can use the cache as their
+    /// layout. Only the levels the cache holds translate: other modifiers,
+    /// and keys that do not follow the layout, type nothing here.
+    pub fn keyToText(self: *const Cache, input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+        var result: zkeymap.TextResult = .{};
+        const code = input.tap_keycode;
+        if (!zkeymap.isLayoutDependent(code) or code == 44) return result;
+        var rest = input.tap_modifiers;
+        const shift = rest.left_shift or rest.right_shift;
+        rest.left_shift = false;
+        rest.right_shift = false;
+        const level = levelModifiers(self.host, false, true);
+        const third = (level.left_alt and rest.left_alt) or (level.right_alt and rest.right_alt);
+        if (third) {
+            rest.left_alt = false;
+            rest.right_alt = false;
+        }
+        if (rest.toByte() != 0) return result;
+        const text = self.caption(@intCast(code), shift, third);
+        if (text.len == 0 or text.len > result.data.len) return result;
+        @memcpy(result.data[0..text.len], text);
+        result.len = @intCast(text.len);
+        return result;
+    }
+
     /// The modifiers a chord picked with these toggles carries on the host.
     pub fn modifiers(self: *const Cache, shift: bool, third_level: bool) Modifiers {
         return levelModifiers(self.host, shift, third_level);
@@ -332,4 +357,31 @@ test "the bottom row follows the host's keyboard" {
         for (row) |key| units += key.units;
         try t.expectApproxEqAbs(widest, units, 0.001);
     }
+}
+
+test "popup labels name a key by what the captured layout types" {
+    const t = std.testing;
+    // A Danish layout types æ and Æ on the US semicolon key (usage 0x33).
+    const Danish = struct {
+        pub fn keyToText(_: *@This(), input: zkeymap.KeyCodeFire) zkeymap.TextResult {
+            var result: zkeymap.TextResult = .{};
+            if (input.tap_keycode != 0x33 or input.tap_modifiers.right_alt) return result;
+            const text = if (input.tap_modifiers.left_shift) "Æ" else "æ";
+            @memcpy(result.data[0..text.len], text);
+            result.len = text.len;
+            return result;
+        }
+    };
+    var translator: Danish = .{};
+    var cache = try Cache.init(t.allocator, .linux, "fixture", 1, &translator);
+    defer cache.deinit();
+    try t.expectEqualStrings("æ", (&cache.keyToText(.{ .tap_keycode = 0x33 })).slice());
+    try t.expectEqualStrings("Æ", (&cache.keyToText(.{ .tap_keycode = 0x33, .tap_modifiers = .{ .left_shift = true } })).slice());
+    // Ctrl is not a level the cache holds, and Enter does not follow the layout.
+    try t.expectEqual(@as(u8, 0), cache.keyToText(.{ .tap_keycode = 0x33, .tap_modifiers = .{ .left_ctrl = true } }).len);
+    try t.expectEqual(@as(u8, 0), cache.keyToText(.{ .tap_keycode = 0x28 }).len);
+
+    var buffer: [256]u8 = undefined;
+    try t.expectEqualStrings("æ", labels.tapWithLayout(&cache, .{ .key_press = .{ .tap_keycode = 0x33 } }, &buffer));
+    try t.expectEqualStrings(";", labels.tap(.{ .key_press = .{ .tap_keycode = 0x33 } }, &buffer));
 }

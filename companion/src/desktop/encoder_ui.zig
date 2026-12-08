@@ -15,7 +15,7 @@ const height: f32 = 800;
 const margin: f32 = 28;
 const footer_y: f32 = height - 84;
 
-pub fn draw(session: *desktop.encoder_editor.Session, model: *const desktop.model.Model, theme: ui.Theme, diagnostic: []const u8) !?Result {
+pub fn draw(session: *desktop.encoder_editor.Session, model: *const desktop.model.Model, host: *const desktop.host_palette.Cache, theme: ui.Theme, diagnostic: []const u8) !?Result {
     const sheet = ui.sheet(@src(), theme, width, height, "encoder.sheet");
     defer sheet.deinit();
     var muted = theme;
@@ -49,7 +49,7 @@ pub fn draw(session: *desktop.encoder_editor.Session, model: *const desktop.mode
         dvui.labelNoFmt(@src(), "Its board definition declares no encoder action slots.", .{ .align_x = 0.5 }, centered);
     } else {
         if (session.index >= session.count) return error.InvalidEncoderDimensions;
-        const slots_bottom = try drawSlots(session, model, theme);
+        const slots_bottom = try drawSlots(session, model, host, theme);
         ui.divider(theme, .{ .x = margin, .y = slots_bottom + 14, .w = width - 2 * margin, .h = 1 }, 2);
         const heading_y = slots_bottom + 32;
         var heading_buffer: [48]u8 = undefined;
@@ -117,7 +117,7 @@ pub fn draw(session: *desktop.encoder_editor.Session, model: *const desktop.mode
 /// The action slots grouped per knob, one row of direction cells each, with
 /// the slot's keycap and spelled action. A knob's header shows only on boards
 /// with several knobs. Returns the bottom of the slot area.
-fn drawSlots(session: *desktop.encoder_editor.Session, model: *const desktop.model.Model, theme: ui.Theme) !f32 {
+fn drawSlots(session: *desktop.encoder_editor.Session, model: *const desktop.model.Model, host: *const desktop.host_palette.Cache, theme: ui.Theme) !f32 {
     const top: f32 = 120;
     const row_h: f32 = 52;
     const gap: f32 = 10;
@@ -160,7 +160,7 @@ fn drawSlots(session: *desktop.encoder_editor.Session, model: *const desktop.mod
         for (turns, 0..) |direction, column| {
             const index = editor.slotIndex(knob, direction);
             if (index >= session.count) continue;
-            try drawSlot(session, model, theme, index, .{
+            try drawSlot(session, model, host, theme, index, .{
                 .x = @as(f32, @floatFromInt(column)) * (column_w + gap),
                 .y = group_y + header_h,
                 .w = column_w,
@@ -172,7 +172,7 @@ fn drawSlots(session: *desktop.encoder_editor.Session, model: *const desktop.mod
 }
 
 /// One slot cell: its direction icon and name, keycap and spelled action.
-fn drawSlot(session: *desktop.encoder_editor.Session, model: *const desktop.model.Model, theme: ui.Theme, index: usize, bounds: dvui.Rect) !void {
+fn drawSlot(session: *desktop.encoder_editor.Session, model: *const desktop.model.Model, host: *const desktop.host_palette.Cache, theme: ui.Theme, index: usize, bounds: dvui.Rect) !void {
     const doc = model.document();
     const arena = dvui.currentWindow().arena();
     const x = bounds.x;
@@ -209,7 +209,7 @@ fn drawSlot(session: *desktop.encoder_editor.Session, model: *const desktop.mode
     const tap = session.drafts[index];
     const empty = std.meta.eql(tap, @as(@TypeOf(tap), .{}));
     var buffer: [256]u8 = undefined;
-    const spelled = if (empty) "Nothing" else labels.tap(tap, &buffer);
+    const spelled = if (empty) "Nothing" else labels.tapWithLayout(host, tap, &buffer);
     const keycap_x = x + 200;
     if (!empty) {
         const face = dvui.box(@src(), .{}, .{
@@ -225,7 +225,7 @@ fn drawSlot(session: *desktop.encoder_editor.Session, model: *const desktop.mode
         });
         face.deinit();
         var cap_buffer: [256]u8 = undefined;
-        ui.caption(labels.keycap(.{ .tap_only = tap }, doc, &cap_buffer), .{ .x = keycap_x + 4, .y = y + 14, .w = 24, .h = 24 }, theme.captionStyle(15, 300 + index));
+        ui.caption(labels.keycapWithLayout(host, .{ .tap_only = tap }, doc, .{}, &cap_buffer), .{ .x = keycap_x + 4, .y = y + 14, .w = 24, .h = 24 }, theme.captionStyle(15, 300 + index));
     }
     const text_x = if (empty) keycap_x else keycap_x + 44;
     ui.caption(spelled, .{ .x = text_x, .y = y + 16, .w = column_w - (text_x - x) - 30, .h = 20 }, .{

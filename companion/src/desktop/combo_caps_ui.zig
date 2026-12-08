@@ -256,6 +256,7 @@ pub fn drawLines(
 pub fn draw(
     theme: ui.Theme,
     model: *const desktop.model.Model,
+    host: *const desktop.host_palette.Cache,
     list: []const Cap,
     fitted: desktop.physical_view.Fit,
     open: ?Part,
@@ -265,7 +266,7 @@ pub fn draw(
     const doc = model.document();
     for (list) |cap| {
         const chosen = selected == cap.index;
-        const rect = drawCap(theme, doc, cap, fitted, chosen, if (chosen) open else null);
+        const rect = drawCap(theme, doc, host, cap, fitted, chosen, if (chosen) open else null);
         if (chosen) anchor = rect;
     }
     return anchor;
@@ -284,7 +285,7 @@ fn leader(theme: ui.Theme, cap: caps.Point, key: caps.Point, chosen: bool) void 
 }
 
 /// One cap: its face, its legends, and on hover what an empty half adds.
-fn drawCap(theme: ui.Theme, doc: p.Document, cap: Cap, fitted: desktop.physical_view.Fit, chosen: bool, open: ?Part) dvui.Rect.Physical {
+fn drawCap(theme: ui.Theme, doc: p.Document, host: *const desktop.host_palette.Cache, cap: Cap, fitted: desktop.physical_view.Fit, chosen: bool, open: ?Part) dvui.Rect.Physical {
     const color = tint(theme);
     const r = cap.rect;
     const id: u16 = 0xC000 + @as(u16, @intCast(@min(cap.index, 0x3FFF)));
@@ -310,7 +311,7 @@ fn drawCap(theme: ui.Theme, doc: p.Document, cap: Cap, fitted: desktop.physical_
         ui.keycapPart(half, .{}, id, 5, if (upper) ui.topCorners(corner) else ui.bottomCorners(corner), theme.text.opacity(0.07), null, 0);
     }
     var buffer: [512]u8 = undefined;
-    const caption = desktop.labels.keycap(cap.action, doc, &buffer);
+    const caption = desktop.labels.keycapWithLayout(host, cap.action, doc, .{}, &buffer);
     const shown = keyboard.legends(cap.action, if (cap.action == .none) "" else caption);
     // Legends shrink with the cap; keys draw theirs at fitted.scale / 45.
     const scale = fitted.scale / 45 * r.w / keySide(fitted);
@@ -461,6 +462,7 @@ pub fn bar(
     view: *View,
     model: *const desktop.model.Model,
     labels: *const desktop.label_cache.LabelCache,
+    host: *const desktop.host_palette.Cache,
     theme: ui.Theme,
     bounds: dvui.Rect,
 ) !?Edit {
@@ -510,7 +512,7 @@ pub fn bar(
     });
     face.deinit();
     var buffer: [512]u8 = undefined;
-    const caption = desktop.labels.keycap(combo.action, doc, &buffer);
+    const caption = desktop.labels.keycapWithLayout(host, combo.action, doc, .{}, &buffer);
     if (combo.action == .none) {
         dvui.icon(@src(), "combo.preview.icon", ui.control_icons.combo, .{}, .{
             .rect = .{ .x = icon_box.x + 13, .y = icon_box.y + 13, .w = 18, .h = 18 },

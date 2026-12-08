@@ -119,7 +119,7 @@ pub fn draw(view: *View, owner: *dispatch.State, model: *desktop.model.Model, fr
         .none => null,
         .callback => if (try callbacks.draw(&view.callback, model, theme, diagnostic)) |action| .{ .callback = action } else null,
         .paths => if (try paths.draw(&view.paths, model, frame.paths, theme, diagnostic)) |action| .{ .paths = action } else null,
-        .encoders => if (try encoders.draw(&view.encoders.?, model, theme, diagnostic)) |result| .{ .encoders = result } else null,
+        .encoders => if (try encoders.draw(&view.encoders.?, model, frame.host, theme, diagnostic)) |result| .{ .encoders = result } else null,
     };
 
     // Every document mutation below happens after drawing all retained controls.

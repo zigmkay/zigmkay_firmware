@@ -55,6 +55,7 @@ const Observed = struct {
     callback_close: ?dvui.Rect.Physical,
     hold3: ?dvui.Rect.Physical,
     hold_shift: ?dvui.Rect.Physical,
+    hold_right_alt: ?dvui.Rect.Physical,
     autofire: ?dvui.Rect.Physical,
     editor_close: ?dvui.Rect.Physical,
     /// The halves of the turned LK7 thumb key 31.
@@ -93,6 +94,7 @@ const Harness = struct {
                 .physical_layout = doc.physical_layout,
                 .geometry = catalog.find("lk7").?.geometry,
                 .labels = self.labels,
+                .host = self.host,
                 .board_name = "LK7",
                 .fidelity = "Curated schematic",
             },
@@ -113,6 +115,7 @@ const Harness = struct {
             .callback_close = tagged("callback.close"),
             .hold3 = tagged("key.hold.3"),
             .hold_shift = tagged("key.editor.modifier.hold.1"),
+            .hold_right_alt = tagged("key.editor.modifier.hold.6"),
             .autofire = tagged("key.editor.autofire"),
             .editor_close = tagged("key.editor.close"),
             .tap31 = tagged("key.select.31"),
@@ -230,10 +233,16 @@ test "composed editor handles selection pending keep/discard callback close and 
     observed = try harness.frame(observed.hold_shift orelse return error.MissingEditorTag);
     try t.expect(model.action().?.tap_hold.hold.hold_modifiers.left_shift);
     try t.expectEqual(@as(usize, 2), model.undo_stack.items.len);
+    // Each side of each modifier has its own toggle: R Alt joins L Shift.
+    observed = try harness.frame(null);
+    observed = try harness.frame(observed.hold_right_alt orelse return error.MissingEditorTag);
+    const held = model.action().?.tap_hold.hold.hold_modifiers;
+    try t.expect(held.left_shift and held.right_alt and !held.right_shift and !held.left_alt);
+    try t.expectEqual(@as(usize, 3), model.undo_stack.items.len);
     observed = try harness.frame(null);
     observed = try harness.frame(observed.autofire orelse return error.MissingEditorTag);
     try t.expect(model.action().? == .tap_with_autofire);
-    try t.expectEqual(@as(usize, 3), model.undo_stack.items.len);
+    try t.expectEqual(@as(usize, 4), model.undo_stack.items.len);
     observed = try harness.frame(null);
     observed = try harness.frame(observed.editor_close orelse return error.MissingEditorTag);
     try t.expect(view.key_editor.open == null);

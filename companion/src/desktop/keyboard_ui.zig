@@ -40,6 +40,8 @@ pub const Frame = struct {
     physical_layout: []const u8,
     geometry: []const layout.physical_layout.Key,
     labels: *const desktop.label_cache.LabelCache,
+    /// OS keyboard captions, for combo legends drawn outside `labels`.
+    host: *const desktop.host_palette.Cache,
     board_name: []const u8,
     fidelity: []const u8,
 };
@@ -140,7 +142,7 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
     if (!view.combos.lines_behind) combo_caps.drawLines(theme, model, cap_list, placed, outlined);
     combo_caps.outlineKeys(theme, cap_list, selected_combo, placed);
     combo_caps.outlinePicked(theme, &view.combos, placed);
-    if (combo_caps.draw(theme, model, cap_list, fitted, view.open)) |anchor| view.anchor = anchor;
+    if (combo_caps.draw(theme, model, frame.host, cap_list, fitted, view.open)) |anchor| view.anchor = anchor;
     combo_caps.remember(&view.combos, model, frame.labels);
     // The combo bar replaces the key strip while a combo is selected or keys
     // are being picked.
@@ -148,7 +150,7 @@ pub fn draw(view: *View, model: *const desktop.model.Model, frame: Frame, theme:
     if (view.combo_bar) {
         const top = bounds.h - bar_height;
         ui.divider(theme, .{ .x = 20, .y = top, .w = bounds.w - 40, .h = 1 }, 0xba8);
-        if (try combo_caps.bar(&view.combos, model, frame.labels, theme, .{ .x = 20, .y = top, .w = bounds.w - 40, .h = bar_height })) |edit| {
+        if (try combo_caps.bar(&view.combos, model, frame.labels, frame.host, theme, .{ .x = 20, .y = top, .w = bounds.w - 40, .h = bar_height })) |edit| {
             if (result == null) result = .{ .combo = edit };
         }
     }
