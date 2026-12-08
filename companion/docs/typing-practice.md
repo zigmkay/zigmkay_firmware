@@ -465,12 +465,13 @@ changes, so they never show an older version:
 zig build doc-screenshots -Ddesktop
 ```
 
-To render native GPU screenshots of the same 31-scene Dark/Light gallery into
-`companion/.zig-cache/typing-practice-gallery/`:
-
-```sh
-zig build -Ddesktop && ./zig-out/bin/zigmkay-companion --native-tutor-frames 124
-```
+The step also rewrites the editor, combos and My Keyboards screenshots of the
+root README. It opens the app's windows to render each fixture natively, so
+run it on a desktop, best on a high-density display such as a Retina Mac: the
+fixtures render at the display's scale and shrink to the documented size,
+which keeps text smooth. A display without enough pixels for a screenshot
+stops the step with an error. The 31-scene Dark/Light gallery stays in
+`companion/.zig-cache/typing-practice-gallery/`.
 
 ## Manual hardware checklist
 

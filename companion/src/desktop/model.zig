@@ -19,6 +19,9 @@ pub const Model = struct {
     layer: usize = 0,
     selected: []bool,
     primary: usize = 0,
+    /// The selected combo, an index into the document's combos. While it is
+    /// set, the key editor edits that combo instead of the selected keys.
+    combo: ?usize = null,
     clipboard: ?p.Action = null,
     clipboard_set: bool = false,
     next_layer_id: p.LayerId = 100,
@@ -88,8 +91,24 @@ pub const Model = struct {
         return self.document().layers[self.layer].actions[self.primary];
     }
 
+    /// The selected combo while it exists and belongs to the shown layer.
+    pub fn selectedCombo(self: *const Model) ?usize {
+        const index = self.combo orelse return null;
+        const doc = self.document();
+        if (index >= doc.combos.len) return null;
+        if (doc.combos[index].layer_id != doc.layers[self.layer].id) return null;
+        return index;
+    }
+
+    /// Selects combo `index`; the key selection stays for when it ends.
+    pub fn selectCombo(self: *Model, index: usize) void {
+        if (index >= self.document().combos.len) return;
+        self.combo = index;
+    }
+
     pub fn select(self: *Model, index: usize, extend: bool) void {
         if (index >= self.selected.len) return;
+        self.combo = null;
         if (!extend) @memset(self.selected, false);
         self.selected[index] = if (extend) !self.selected[index] else true;
         self.primary = index;
@@ -121,18 +140,22 @@ pub const Model = struct {
         if (self.undo_stack.items.len == 0) return;
         const previous_id = try self.digest(self.undo_stack.getLast());
         try self.redo_stack.append(self.gpa, self.current);
+        const combos = self.document().combos.len;
         self.current = self.undo_stack.pop().?;
         self.current_id = previous_id;
         self.layer = @min(self.layer, self.document().layers.len - 1);
+        if (self.document().combos.len != combos) self.combo = null;
     }
 
     pub fn redo(self: *Model) !void {
         if (self.redo_stack.items.len == 0) return;
         const next_id = try self.digest(self.redo_stack.getLast());
         try self.undo_stack.append(self.gpa, self.current);
+        const combos = self.document().combos.len;
         self.current = self.redo_stack.pop().?;
         self.current_id = next_id;
         self.layer = @min(self.layer, self.document().layers.len - 1);
+        if (self.document().combos.len != combos) self.combo = null;
     }
 
     pub fn apply(self: *Model, value: ?p.Action) !void {

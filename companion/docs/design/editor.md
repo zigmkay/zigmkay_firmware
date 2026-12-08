@@ -17,7 +17,7 @@ layer does, and the top bar follows the order of work: open, build, flash.
 | 2 | Editor, keys view, light | [02-editor-light](editor/02-editor-light.svg) | same |
 | 3 | Keycap anatomy, symbols and layer palette | [03-keycaps](editor/03-keycaps.svg) | `labels.zig`, `keycap_symbols.zig`, `icon_resources.zig`, `ui.zig` |
 | 4 | Companion overlay, dark and light | [04-companion](editor/04-companion.svg) | `companion_ui.zig` |
-| 5 | Combos | [05-combos](editor/05-combos.svg) | `combo_ui.zig` |
+| 5 | Combos (the sheet is superseded by combo caps in the keymap, issue #81) | [05-combos](editor/05-combos.svg) | `combo_caps_ui.zig`, `combo_caps.zig`, `combo_edit.zig` |
 | 6 | Encoders | [06-encoders](editor/06-encoders.svg) | `encoder_ui.zig` |
 | 7 | Callbacks | [07-callbacks](editor/07-callbacks.svg) | `callback_ui.zig` |
 | 8 | Open / Export | [08-open-export](editor/08-open-export.svg) | `paths_ui.zig` |
@@ -115,9 +115,11 @@ two layer colors at least CIE76 ΔE 30 apart.
 Top bar, left to right: the Zigmkay wordmark; the breadcrumb
 **Keyboard › Layout ▾** (the keyboard opens My Keyboards, the layout opens the
 layout menu of screen 11); the save state ("Saved", "Edited", "Saving…" or
-"Save failed"); then the work flow **Build › Flash**; then Undo, Redo and the
-theme toggle. Saving is automatic, so there is no Save button. Export Zig
-source moved into the layout menu (screen 12).
+"Save failed"); then the work flow **Build › Flash**; then Undo, Redo, the
+theme toggle and a gear that opens the editor settings popover, laid out like
+the Tutor's (view preferences that are still being tried out). Saving is
+automatic, so there is no Save button. Export Zig source moved into the layout
+menu (screen 12).
 
 Build and Flash show where the work stands (`build_flash_state.zig` derives
 it, `toolbar_ui.zig` draws it). At rest both are plain `control` buttons. The
@@ -172,9 +174,48 @@ field's previous value to create it. The document stores the variable's id
 next to the number of each bound field, and the exported keymap spells bound
 fields as `vars.<name>`.
 
-Keyboard panel: the edited layer as a chip in its color, the board name in
-`muted`, and a Keys / Combos / Encoders segmented control on the right. The
-geometry fidelity note moves to a small muted line at the bottom.
+Keyboard panel: the edited layer as a chip in its color, the board name and
+the layer's combo count in `muted`, a **Combos** toggle and **+ Combo** on the
+right, and a Keys / Encoders segmented control. The geometry fidelity note
+moves to a small muted line at the bottom.
+
+Combo caps (issue #81, after keymap-drawer): every combo of the shown layer
+is a keycap of its own in the combo color (layer palette 4, the Tutor's combo
+purple); combos of other layers are hidden, and the Combos toggle hides them
+all. A cap has the two halves of a key: the upper half opens the same tap
+popover, the lower half the same hold popover, titled "Combo J + K · layer".
+By default a cap is anchored small (half a key) on the gap between its two
+trigger keys and grows to key size under the pointer, so both halves stay easy
+to hit. Dragging it away detaches it: it is drawn full size, linked to its
+trigger keys by leader lines. Dropping it within 0.6 keys of the gap anchors it
+again. Drops stay inside the keyboard area. An empty half shows **+ Tap** or
+**+ Hold** on hover, as an empty key does.
+
+Leader lines aim at the centres of the trigger keys but start where they leave
+a key (outside its outline, if it has one), so they do not cover the legends of
+the keys they link; in front of the keys they can still cross other keys. The
+selected combo's lines are drawn in the combo color, those of other combos
+thin and muted. By default they run over the keys they cross; the editor
+settings (the gear at the right end of the head, like the Tutor's) can draw
+them behind the keys instead, so they show only in the gaps. This setting is
+an experiment for layouts with many combos and is not saved.
+
+- Selecting a combo outlines its trigger keys in the combo color. The strip
+  below the keyboard then shows the combo instead of the key: its action as a
+  keycap, its trigger keys with **Change**, its layer (choosing another layer
+  moves the combo and shows that layer), its timeout as a timing field
+  ("Within", variables allowed), **Reset position** and **Delete**. Reset
+  position anchors a detached cap on its gap again; it is disabled while the
+  cap is anchored.
+- **+ Combo** waits for two key clicks; an empty cap appears on the gap
+  between them. **Change** picks two new keys the same way. The strip says
+  which key to click; Escape or Cancel ends it, and clicking the first key
+  again lets go of it.
+- Creating, changing keys, layer, timeout, moving and deleting are one undo
+  step each. Cap positions are stored in the layout (`Combo.cap`, the centre
+  in hundredths of a key unit; left out while anchored, so older layouts save
+  byte for byte as before). They are editor metadata: lowering, the firmware
+  identity and the generated keymap ignore them.
 
 OS keyboard: a compact host keyboard whose keys draw the same symbols as the
 canvas; Shift and third-level toggles on the right of its header. The
@@ -223,15 +264,14 @@ device offline"). Tutor guidance keeps its amber target and cyan hold fills.
 
 ## Secondary screens (5–10)
 
-Combos, Encoders, Callbacks and Open / Export open as centered modal drawers
+Encoders, Callbacks and Open / Export open as centered modal drawers
 on a dimmed editor, 900 to 960 wide with 28 padding, with a title, one
 sentence of explanation, the content and a footer with the primary action on
 the right.
 Encoder actions are grouped per knob and labeled clockwise or
 counter-clockwise: every board wires slot 2n to knob n + 1 clockwise and slot
 2n + 1 counter-clockwise. A knob's push button is a matrix key, edited on the
-keyboard. Combos open on the first combo, or an empty state when there is
-none; only New combo starts an unsaved combo. Build and Flash
+keyboard. Combos are edited in the keymap (see Combo caps). Build and Flash
 activity opens from Details below the status row. My Keyboards replaces the
 editor with a full-window collection view.
 
@@ -289,6 +329,9 @@ its layout menu and automatic saving, the Export Zig source sheet, My
 Keyboards with hardware and layout cards, the first-launch entry cards, the
 catalog page, New layout with its preview, and the Git import comparison.
 
+Implemented (2026-11-29, issue #81): combo caps in the keymap replace the
+Combos sheet and the Combos segment.
+
 Implemented (2026-11-18, screens 5–7 and 9): Combos, Encoders and Callbacks
 as centered sheets with a title, one sentence of explanation and a footer
 with the primary action on the right. Combos list each combo as keycaps with
@@ -329,8 +372,10 @@ below writes BMP files to `.zig-cache/` without capturing the desktop:
   a failed build, Details on the activity and on the compiler output, a queued
   Build, a keyboard that runs the layout, and Details at content scale 2.
   Moving parts are drawn at a fixed time, mid-sweep and at the glow's peak.
-- `--offline-drawers-frames 24` renders the Combos, Callbacks and Encoders
-  sheets, each dark and then light, to `.zig-cache/editor-drawers/`.
+- `--offline-drawers-frames 24` renders combos in the keymap (one combo
+  selected with its tap editor open, one dragged free), then the Callbacks
+  and Encoders sheets, each dark and then light, to
+  `.zig-cache/editor-drawers/`.
 - `--offline-onboarding-frames 24` renders first launch, My Keyboards, the
   catalog, New layout, the import source and the import comparison.
 

@@ -86,6 +86,10 @@ pub fn keycapUsage(host: Host, code: u8, buffer: []u8) []const u8 {
     if (usageSymbol(code)) |symbol| return symbol.text();
     return switch (code) {
         83 => "Num",
+        // What the ISO keys type depends on the layout; without one they
+        // are named after the key.
+        50 => "ISO #",
+        100 => "ISO",
         252 => "Boot",
         253 => "Stats",
         else => usage(code, buffer),
@@ -196,6 +200,7 @@ pub fn matchesUsage(host: Host, code: u8, query: []const u8) bool {
         43 => "Tab ⇥",
         44 => "Space Spacebar ␣",
         76 => "Delete Forward Del ⌦",
+        100 => "ISO Backslash § ± < > |",
         else => "",
     };
     return aliases.len > 0 and containsIgnoreCase(aliases, query);
@@ -225,6 +230,7 @@ pub fn usage(code: u8, buffer: []u8) []const u8 {
         47 => "[",
         48 => "]",
         49 => "\\",
+        50 => "Non-US #",
         51 => ";",
         52 => "'",
         53 => "`",
@@ -245,6 +251,7 @@ pub fn usage(code: u8, buffer: []u8) []const u8 {
         80 => "Left",
         81 => "Down",
         82 => "Up",
+        100 => "Non-US \\",
         224 => "L Ctrl",
         225 => "L Shift",
         226 => "L Alt",
@@ -842,6 +849,18 @@ test "all basic keycodes have names and companion namespaces remain distinct" {
         .tap_keycode = 30,
         .tap_modifiers = .{ .left_shift = true },
     } }, &buffer), "Shift"));
+}
+
+test "the Non-US keys have readable names and the ISO key a short keycap" {
+    const t = std.testing;
+    var buffer: [64]u8 = undefined;
+    try t.expectEqualStrings("Non-US \\", usage(100, &buffer));
+    try t.expectEqualStrings("Non-US #", usage(50, &buffer));
+    for ([_]Host{ .macos, .windows, .linux }) |host| {
+        try t.expectEqualStrings("ISO", keycapUsage(host, 100, &buffer));
+        try t.expectEqualStrings("ISO #", keycapUsage(host, 50, &buffer));
+        for ([_][]const u8{ "ISO", "Non-US", "§", "<", "100" }) |query| try t.expect(matchesUsage(host, 100, query));
+    }
 }
 
 test "host glyphs aliases and fallback preserve HID values" {

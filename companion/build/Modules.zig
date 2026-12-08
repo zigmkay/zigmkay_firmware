@@ -452,12 +452,11 @@ fn initGui(b: *std.Build, cfg: Config, deps: Deps, core: Core, host: Host, dvui_
         .{ .name = "layout-model", .module = host.layout },
     }));
     const with_form = editor ++ [_]Import{.{ .name = "action-form-ui", .module = action_form_ui }};
-    const combo_ui = desktopModule(b, cfg, "combo_ui.zig", &(with_form ++ timing ++ [_]Import{.{ .name = "project", .module = host.project }}));
     const encoder_ui = desktopModule(b, cfg, "encoder_ui.zig", &with_form);
     const callback_ui = desktopModule(b, cfg, "callback_ui.zig", &editor);
     const layer_ui = desktopModule(b, cfg, "layer_ui.zig", &(editor ++ [_]Import{.{ .name = "project", .module = host.project }}));
     const host_palette_ui = desktopModule(b, cfg, "host_palette_ui.zig", &(editor ++ [_]Import{.{ .name = "editor-fonts", .module = fonts }}));
-    const keyboard_ui = desktopModule(b, cfg, "keyboard_ui.zig", &(editor ++ [_]Import{
+    const keyboard_ui = desktopModule(b, cfg, "keyboard_ui.zig", &(editor ++ timing ++ [_]Import{
         .{ .name = "editor-fonts", .module = fonts },
         .{ .name = "layout-model", .module = host.layout },
         .{ .name = "project", .module = host.project },
@@ -476,7 +475,6 @@ fn initGui(b: *std.Build, cfg: Config, deps: Deps, core: Core, host: Host, dvui_
         .{ .name = "keyboard-ui", .module = keyboard_ui },
         .{ .name = "host-palette-ui", .module = host_palette_ui },
         .{ .name = "key-editor-ui", .module = key_editor_ui },
-        .{ .name = "combo-ui", .module = combo_ui },
         .{ .name = "callback-ui", .module = callback_ui },
         .{ .name = "encoder-ui", .module = encoder_ui },
     }));
@@ -528,6 +526,7 @@ fn initGui(b: *std.Build, cfg: Config, deps: Deps, core: Core, host: Host, dvui_
         .icon_files = icon_files,
         .desktop_gui_test_deps = dupe(b, &.{
             .{ .name = "dvui", .module = dvui },
+            .{ .name = "timing-field-ui", .module = timing_field_ui },
             .{ .name = "editor-fonts", .module = fonts },
             .{ .name = "editor-ui", .module = ui },
             .{ .name = "desktop-core", .module = dc },

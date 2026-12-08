@@ -13,7 +13,8 @@ test {
     _ = @import("event_history.zig");
     _ = @import("inspector_session.zig");
     _ = @import("variable_editor.zig");
-    _ = @import("combo_editor.zig");
+    _ = @import("combo_edit.zig");
+    _ = @import("combo_caps.zig");
     _ = @import("timing_input.zig");
     _ = @import("live_keyboard.zig");
     _ = @import("flash_preparation.zig");
