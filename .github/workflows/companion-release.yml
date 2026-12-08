@@ -105,3 +105,14 @@ jobs:
     with:
       release_tag: ${{ needs.tag.outputs.release_tag }}
       commit_sha: ${{ needs.tag.outputs.commit_sha }}
+
+  homebrew:
+    needs: [tag, release]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/companion-homebrew.yml
+    with:
+      release_tag: ${{ needs.tag.outputs.release_tag }}
+      commit_sha: ${{ needs.tag.outputs.commit_sha }}
+    secrets:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

@@ -108,8 +108,26 @@ keyboard icon in the tray.
 
 ## Install and run
 
-Install [mise](https://mise.jdx.dev/installing-mise.html) and Git, then run
-the companion from source, from the repository root:
+On macOS 15 or later, install the packaged application from the Zigmkay
+Homebrew tap, and update it with `brew upgrade`:
+
+```sh
+brew install --cask zigmkay/tap/zigmkay
+brew upgrade --cask zigmkay
+```
+
+The cask installs the release DMG for Apple Silicon or Intel after Homebrew
+checks it against the release's `SHA256SUMS`. The application is unsigned and
+not notarized, so macOS blocks its first launch: open it once, then choose
+**Open Anyway** in System Settings > Privacy & Security.
+`brew uninstall --cask --zap zigmkay` also removes its preferences and caches;
+your keyboard projects stay in `~/Library/Application Support/zigmkay/data`.
+Downloads for every platform are on the
+[releases page](https://github.com/zigmkay/zigmkay_firmware/releases).
+
+To run the companion from source instead, install
+[mise](https://mise.jdx.dev/installing-mise.html) and Git, then, from the
+repository root:
 
 ```sh
 git clone https://github.com/zigmkay/zigmkay_firmware.git
@@ -153,7 +171,7 @@ builds them for pull requests and `main`, and publishes a prerelease for a
 checks run from the other `.github/workflows/companion-*.yml` workflows.
 
 - [Preview releases](docs/preview-releases.md): packaging, Linux device
-  permissions, CI and publishing.
+  permissions, CI, publishing and the Homebrew tap.
 - [Compatibility status](docs/compatibility.md): what source checks prove and
   which platform and hardware acceptance gates remain.
 

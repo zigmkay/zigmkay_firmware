@@ -137,6 +137,69 @@ Run `zig build test-practice test-jobs` for focused offline contracts, and `zig 
 full source suite. Packaging outputs belong in caches. Native Windows driver-free flashing and
 desktop/device acceptance need a separately requested hardware task.
 
+## Homebrew tap
+
+macOS users install stable releases with `brew install --cask zigmkay/tap/zigmkay`
+and update them with `brew upgrade --cask zigmkay`. The cask lives in
+`Casks/zigmkay.rb` of the `zigmkay/homebrew-tap` repository: the official
+`homebrew/cask` tap does not take applications without a Developer ID signature
+and notarization.
+
+`zig build tools` builds the generator. From `companion/`, run:
+
+```sh
+zig-out/bin/release homebrew-cask VERSION SHA256SUMS TAP_DIRECTORY
+```
+
+It writes the cask into `TAP_DIRECTORY/Casks` and prints its path there. The cask
+has the URL and digest of each macOS DMG from the release's `SHA256SUMS` in
+`on_arm`/`on_intel`, `app "Zigmkay.app"`, a livecheck on `companion-v*`
+releases, a `zap` for the preferences and cache directories and caveats about
+the unsigned build and Gatekeeper. `zap` keeps the data directory with the
+user's projects, rollback firmware and typing progress. The tap carries stable
+releases only, so the generator refuses preview versions.
+
+`test-jobs` compares the rendered cask with the golden file in
+[`tools/homebrew`](../tools/homebrew), and the macOS practice contracts job runs
+`brew style` on it. After changing the cask, render the golden file again and
+review the difference:
+
+```sh
+zig build tools -Donly=practice
+zig-out/bin/release homebrew-cask 0.3.1 tools/homebrew/SHA256SUMS-0.3.1 tools/homebrew
+```
+
+After the Release Companion workflow publishes a release, it runs the
+[Companion Homebrew cask](../../.github/workflows/companion-homebrew.yml)
+workflow, which renders the cask into a checkout of the tap on macOS. It validates the cask with
+`brew style`, `brew audit --cask --online --strict`, an Intel `brew fetch`, and
+an install and `--zap` uninstall of the published DMG. Then it pushes the
+branch `zigmkay-<version>` to the tap and opens a pull request, or updates the
+open one. A cask the tap already carries is left alone. The job needs the
+repository secret `HOMEBREW_TAP_TOKEN`: a fine-grained token for the tap
+repository alone, with read and write access to its contents and pull requests.
+Without the secret the job only leaves a notice. The repository variable
+`HOMEBREW_TAP_REPOSITORY` names another tap repository. Preview releases only
+leave a notice. To retry, or for a release published from a tag
+pushed by hand, run Companion Homebrew cask from the Actions tab with the
+release tag, for example `companion-v0.3.2`. Only the latest release passes:
+`brew audit --strict` fails a cask older than the version livecheck finds.
+
+To set up the tap once:
+
+1. Create the public repository `zigmkay/homebrew-tap` with a default branch,
+   for example with a README.
+2. Add the `HOMEBREW_TAP_TOKEN` secret to this repository.
+3. Run Companion Homebrew cask with the current release tag and merge the pull
+   request it opens on the tap, which adds `Casks/zigmkay.rb`. Without the
+   workflow, render the cask into a clone of the tap and commit it:
+
+   ```sh
+   gh release download companion-vX.Y.Z --repo zigmkay/zigmkay_firmware \
+     --pattern SHA256SUMS --dir "$TMPDIR/zigmkay-release"
+   zig-out/bin/release homebrew-cask X.Y.Z "$TMPDIR/zigmkay-release/SHA256SUMS" /path/to/homebrew-tap
+   ```
+
 References: [AppImage concepts](https://docs.appimage.org/introduction/concepts.html),
 [appimagetool](https://github.com/AppImage/appimagetool#usage),
 [static runtime](https://github.com/AppImage/type2-runtime),
