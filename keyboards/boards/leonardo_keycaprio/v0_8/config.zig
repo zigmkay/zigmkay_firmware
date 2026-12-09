@@ -1,0 +1,69 @@
+const std = @import("std");
+
+const microzig = @import("microzig");
+comptime {
+    microzig.export_startup();
+}
+pub const std_options = microzig.std_options(.{});
+const rp2xxx = microzig.hal;
+const time = rp2xxx.time;
+const gpio = rp2xxx.gpio;
+const rollercole_shared_keymap = @import("keymap");
+const zigmkay = @import("zigmkay");
+const dk = zigmkay.keycodes.dk;
+const core = zigmkay.core;
+const us = zigmkay.keycodes.us;
+
+// zig fmt: off
+pub const pin_config = rp2xxx.pins.GlobalConfiguration{
+    .GPIO17 = .{ .name = "led", .direction = .out },
+
+    .GPIO10 = .{ .name = "colPinkyL", .direction = .out },
+    .GPIO19 = .{ .name = "colRingL", .direction = .out },
+    .GPIO20 = .{ .name = "colMidL", .direction = .out },
+    .GPIO18 = .{ .name = "colIndexL", .direction = .out },
+    .GPIO26 = .{ .name = "colInnerL", .direction = .out },
+
+    .GPIO27 = .{ .name = "rowTopL", .direction = .in },
+    .GPIO28= .{ .name = "rowHomeL", .direction = .in },
+    .GPIO29 = .{ .name = "rowBottomL", .direction = .in },
+
+    .GPIO9 = .{ .name = "colPinkyR", .direction = .out },
+    .GPIO8 = .{ .name = "colRingR", .direction = .out },
+    .GPIO7 = .{ .name = "colMidR", .direction = .out },
+    .GPIO6 = .{ .name = "colIndexR", .direction = .out },
+    .GPIO2 = .{ .name = "colInnerR", .direction = .out },
+
+    .GPIO5 = .{ .name = "rowTopR", .direction = .in },
+    .GPIO4= .{ .name = "rowHomeR", .direction = .in },
+    .GPIO3 = .{ .name = "rowBottomR", .direction = .in },
+
+    .GPIO0 = .{ .name = "thumbRowL", .direction = .in },
+    .GPIO1= .{ .name = "thumbRowR", .direction = .in },
+};
+pub const p = blk: {
+    @setEvalBranchQuota(10_000);
+    break :blk pin_config.pins();
+};
+pub const pin_mappings = [rollercole_shared_keymap.key_count]?[2]usize{
+  .{0,0}, .{1,0}, .{2,0}, .{3,0}, .{4,0},  .{9,4},.{8,4},.{7,4},.{6,4},.{5,4},
+  .{0,1}, .{1,1}, .{2,1}, .{3,1}, .{4,1},    .{9,5},.{8,5},.{7,5},.{6,5},.{5,5},
+  .{0,2}, .{1,2}, .{2,2}, .{3,2}, .{4,2},    .{9,6},.{8,6},.{7,6},.{6,6},.{5,6},
+                          .{2, 3},.{1, 3},   .{6, 7},.{7, 7}
+};
+
+// zig fmt: on
+pub const pin_cols = [_]rp2xxx.gpio.Pin{
+    //0         1           2           3           4
+    p.colPinkyL, p.colRingL, p.colMidL, p.colIndexL, p.colInnerL,
+
+    //5         6           7           8            9
+    p.colPinkyR, p.colRingR, p.colMidR, p.colIndexR, p.colInnerR,
+};
+
+pub const pin_rows = [_]rp2xxx.gpio.Pin{
+    //0        1           2             3
+    p.rowTopL, p.rowHomeL, p.rowBottomL, p.thumbRowL,
+    //4        5           6             7
+    p.rowTopR, p.rowHomeR, p.rowBottomR, p.thumbRowR,
+};
