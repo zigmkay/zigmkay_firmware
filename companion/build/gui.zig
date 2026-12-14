@@ -45,6 +45,7 @@ const fixtures = [_]struct { []const u8, []const u8 }{
     .{ "--offline-catalog-frames", "56" },
     .{ "--offline-status-frames", "68" },
     .{ "--offline-variables-frames", "28" },
+    .{ "--offline-drawers-frames", "36" },
     .{ "--offline-practice-frames", "3" },
     .{ "--offline-tutor-frames", "124" },
     .{ "--offline-companion-frames", "9" },
@@ -56,7 +57,7 @@ const fixtures = [_]struct { []const u8, []const u8 }{
 const doc_fixtures = [_][]const []const u8{
     &.{ "--native-tutor-frames", "124" },
     &.{ "--native-status-frames", "68" },
-    &.{ "--native-drawers-frames", "24" },
+    &.{ "--native-drawers-frames", "36" },
     &.{ "--native-onboarding-frames", "24" },
 };
 

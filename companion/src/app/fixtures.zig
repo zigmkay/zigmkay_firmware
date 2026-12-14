@@ -532,14 +532,36 @@ fn findFirstNonAlpha(session: *const desktop.practice.Session) ?usize {
 }
 
 /// The drawers fixture shows combos in the keymap, then the callback and
-/// encoder drawers, each in the dark and then the light theme for four
-/// frames. Combos and callbacks use the Keycaprio 0.7 default; encoders use
-/// the first board with encoder slots. A replaced project closes popups, so
-/// drawers open one frame after it.
+/// encoder drawers, then the encoder knobs of the keymap with the pointer on
+/// the first knob, each in the dark and then the light theme for four
+/// frames. A last dark scene clicks the second knob's lower half, which opens
+/// the encoder editor on that slot. Combos and callbacks use the Keycaprio 0.7
+/// default; encoders use the first board with encoder slots. A replaced
+/// project closes popups, so drawers open one frame after it.
 fn showDrawer(app: *App) !void {
     const scene = app.count / 4;
-    if (scene >= 6 or scene % 2 == 1) {
+    if (scene >= drawer_scenes or scene % 2 == 1) {
         if (app.count % 4 == 0) app.view.toolbar.light = scene % 2 == 1;
+        return;
+    }
+    if (scene >= 6) {
+        if (app.count % 4 == 0) {
+            app.view.toolbar.light = false;
+            app.view.modal = .none;
+            app.view.encoders = null;
+            // Volume on the first knob; the second pages down clockwise and
+            // leaves counter-clockwise empty.
+            if (scene == 6) {
+                if (app.model.document().encoders.len != 4) return error.UnexpectedEncoderBoard;
+                var taps: [4]project.Tap = .{
+                    .{ .media_key = .VolumeUp },
+                    .{ .media_key = .VolumeDown },
+                    .{ .key_press = .{ .tap_keycode = 78 } },
+                    .{},
+                };
+                try app.model.setEncoders(&taps);
+            }
+        }
         return;
     }
     if (app.count % 4 == 0) {
@@ -1106,10 +1128,52 @@ fn fillStatusActivity(app: *App) void {
     }) catch {};
 }
 
-/// Injects the SDL events of the practice and status fixtures before the pump.
+/// Scenes of the drawers fixture; see `showDrawer`.
+const drawer_scenes = 9;
+
+/// Injects the SDL events of the practice, status and drawers fixtures before
+/// the pump.
 pub fn injectEvents(app: *App) !void {
     if (app.mode.is(.practice) and app.count == 3) try pushFocusLost(app);
     if (app.mode.isStatus() and app.count == 14) try clickCanvas(app, 480, 32);
+    if (app.mode.isDrawers() and app.count % 4 == 2) switch (app.count / 4) {
+        // The pointer rests on the first knob; its hover card shows.
+        6 => try pointAtTag(app, "keyboard.encoder.0", 0.5, false),
+        // A click on the second knob's lower half, where a combo cap lies
+        // under it on the Tucky Two Times.
+        8 => try pointAtTag(app, "keyboard.encoder.1", 0.75, true),
+        else => {},
+    };
+}
+
+/// Moves the pointer to a tagged widget of the last frame, `down` of the way
+/// from its top, and clicks there when `click` is set.
+fn pointAtTag(app: *App, tag: []const u8, down: f32, click: bool) !void {
+    const found = dvui.tagGet(tag) orelse return error.FixtureTagMissing;
+    // SDL reports the pointer in window points, which it scales by the
+    // window's pixel density.
+    const density = c.SDL_GetWindowPixelDensity(app.native.window);
+    const scale = if (density > 0) density else 1;
+    const x = (found.rect.x + found.rect.w / 2) / scale;
+    const y = (found.rect.y + found.rect.h * down) / scale;
+    var event: c.SDL_Event = std.mem.zeroes(c.SDL_Event);
+    event.motion.type = c.SDL_EVENT_MOUSE_MOTION;
+    event.motion.windowID = app.events.root;
+    event.motion.x = x;
+    event.motion.y = y;
+    try pushEvent(&event);
+    if (!click) return;
+    for ([_]c_uint{ c.SDL_EVENT_MOUSE_BUTTON_DOWN, c.SDL_EVENT_MOUSE_BUTTON_UP }) |kind| {
+        event = std.mem.zeroes(c.SDL_Event);
+        event.button.type = kind;
+        event.button.windowID = app.events.root;
+        event.button.button = c.SDL_BUTTON_LEFT;
+        event.button.down = kind == c.SDL_EVENT_MOUSE_BUTTON_DOWN;
+        event.button.clicks = 1;
+        event.button.x = x;
+        event.button.y = y;
+        try pushEvent(&event);
+    }
 }
 
 /// Types the first reference codepoint as OS text after the pump.
@@ -1159,6 +1223,24 @@ fn pushFocusLost(app: *App) !void {
     try pushEvent(&lost);
 }
 
+/// The keymap draws a knob per encoder without a Keys/Encoders switch; the
+/// hovered knob shows its card, and a click on a half opens that slot.
+fn checkKnobs(app: *App) !void {
+    const scene = (app.count - 1) / 4;
+    if (scene < 6 or scene >= drawer_scenes) return;
+    if (dvui.tagGet("keyboard.view.1") != null) return error.EncoderSwitchRetained;
+    if (scene == 8) {
+        if (app.view.modal != .encoders) return error.EncoderKnobDidNotOpenEditor;
+        // The second knob's counter-clockwise slot.
+        if (app.view.encoders.?.index != 3) return error.EncoderKnobOpenedWrongSlot;
+        return;
+    }
+    if (dvui.tagGet("keyboard.encoder.0") == null or dvui.tagGet("keyboard.encoder.1") == null) return error.EncoderKnobMissing;
+    if (dvui.tagGet("keyboard.encoder.card") == null) {
+        return error.EncoderCardMissing;
+    }
+}
+
 fn pushEvent(event: *c.SDL_Event) !void {
     if (!c.SDL_PushEvent(event)) return error.FixtureEventRejected;
 }
@@ -1168,6 +1250,7 @@ pub fn capture(app: *App) !void {
     // Themed scenes save their dark frame too.
     if (app.mode.isStatus() and (app.count % 4 == 0 or (statusScene(app) >= status_themed_scenes and app.count % 4 == 2))) try captureStatus(app);
     if (app.mode.isDrawers() and app.count % 4 == 0) {
+        try checkKnobs(app);
         app.window.endRendering(.{ .manage_backend = false });
         const path = try std.fmt.allocPrintSentinel(app.window.arena(), ".zig-cache/editor-drawers/{d}.bmp", .{(app.count - 1) / 4}, 0);
         try screenshot(app, path, error.DrawerScreenshotRead, error.DrawerScreenshotSave);
