@@ -29,7 +29,7 @@ pub const keymap = [_][key_count]?core.KeyDef{
          T(dk.Q), AF_slow(dk.W), GUI(dk.R),   T(dk.P), AF_slow(dk.B),                  T(dk.K),   T(dk.L),   GUI(dk.O),   T(dk.U), T(dk.QUOT),
          T(dk.F),     ALT(dk.A), CTL(dk.S), SFT(dk.T),       T(dk.G),                  T(dk.M), SFT(dk.N),   CTL(dk.E), ALT(dk.I),    T(dk.Y),
          T(dk.Z),       T(dk.X),   T(dk.C),   T(dk.D),       T(dk.V),                  T(dk.J),   T(dk.H), T(dk.COMM), T(dk.DOT),     T(dk.Z),
-                                   TC(CUSTOM_TAP_DUAL_SHIFT_TAP_KVM_SWITCH),    C(us.ENTER, CUSTOM_HOLD_LEFT),          C( us.SPACE, CUSTOM_HOLD_RIGHT), C( us.SPACE, CUSTOM_HOLD_RIGHT)   
+                                   SHIFT,    C(us.ENTER, CUSTOM_HOLD_LEFT),          C( us.SPACE, CUSTOM_HOLD_RIGHT), SHIFT   
     },
     // L_ARROWS
     .{
@@ -50,7 +50,7 @@ AF_slow(dk.AT),   ALT(dk.LCBR), CTL(dk.LPRN), SFT(dk.RPRN), T(dk.RCBR),         
     MEDIA(.VolumeUp), T(us.F7),   T(us.F8),   T(us.F9), T(us.F10),            T(dk.TILD),  T(us.SPACE),  T(us.SPACE),  T(us.SPACE), T(dk.GRV),
     MEDIA(.VolumeDown), T(us.F4), CTL(us.F5), SFT(us.F6), T(us.F11),             T(dk.DLR), SFT(us.BSPC), CTL(us.BSPC), ALT(us.BSPC),   _______,
     _______,            T(us.F1),   T(us.F2),   T(us.F3), T(us.F12),            T(dk.CIRC),    T(us.DEL),    T(us.DEL),    T(us.DEL),_______,
-                                                  _______,  _______,              T(dk.N0), _______
+                                                  TC(CUSTOM_TAP_DUAL_SHIFT_TAP_KVM_SWITCH),  _______,              T(dk.N0), _______
     }
 };
 // zig fmt: on
@@ -113,6 +113,7 @@ pub const dimensions = core.KeymapDimensions{ .key_count = key_count, .layer_cou
 const PrintStats = core.KeyDef{ .tap_only = .{ .key_press = core.KC_PRINT_STATS } };
 const tapping_term = core.TimeSpan{ .ms = 150 };
 const combo_timeout = core.TimeSpan{ .ms = 40 };
+const SHIFT: ?core.KeyDef = core.KeyDef{ .hold_only = .{ .hold_modifiers = .{ .left_shift = true } } };
 
 const BOOT = core.KC_BOOT;
 
@@ -211,6 +212,7 @@ fn AF_internal(keycode_fire: core.KeyCodeFire, initial_delay: u16) core.KeyDef {
         },
     };
 }
+
 fn MO(layer_index: core.LayerIndex) core.KeyDef {
     return core.KeyDef{
         .hold = .{ .hold_layer = layer_index },
